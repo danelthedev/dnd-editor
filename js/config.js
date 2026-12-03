@@ -9,7 +9,7 @@ export const CONN = ["openlock", "openforge", "dragonlock", "dragonbite", "magne
 
 export const CONN_NAMES = {openlock: "OpenLock", openforge: "OpenForge", dragonlock: "DragonLock", dragonbite: "DragonBite", magnetic: "Magnetic", infinitylock: "InfinityLock", plain: "Plain", flex: "Flex"};
 
-export const DU = 25.4, DGRID = 32, HU = DU / 2, HGRID = DGRID * 2;
+export const DU = 25.4, DGRID = 64, HU = DU / 2, HGRID = DGRID * 2;   // build area 64x64 inches
 
 export const LOCK_TAGS = ["openlock", "dragonlock", "dragonbite", "infinitylock", "magnetic"];
 

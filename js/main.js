@@ -6,7 +6,7 @@ import { state, customs, byPath, setCustoms, setColOrder, setInv, setScales } fr
 import { apiListCustoms, apiSaveCustom, apiGetInventory, apiGetScales } from './api.js';
 import { exportSTL } from './custom.js';
 import { render } from './library.js';
-import { enterDungeon, exitDungeon, rotateBrush, deleteSelected, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
+import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
 apiGetInventory().then(counts => { setInv(counts); render(); }).catch(() => {});
 
@@ -22,9 +22,18 @@ document.addEventListener("keydown", e => {
     if ((k === "z" && e.shiftKey) || k === "y" || k === "r"){ e.preventDefault(); redoDungeon(); return; }
   }
   const k = e.key.toLowerCase();
-  if (k === "r"){ rotateBrush(); return; }
+  const arrows = {arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1]};
+  if (arrows[k]){
+    e.preventDefault();
+    nudgeSelection(arrows[k][0], arrows[k][1], e.shiftKey);
+    return;
+  }
+  if (k === "r"){ if (!rotateSelection(e.shiftKey ? -1 : 1)) rotateBrush(); return; }
   if (k === "x"){ deleteSelected(); return; }
-  if (k === "escape"){ clearSelection(); clearBrush(); return; }
+  if (k === "escape"){
+    if (!cancelDrag()){ clearSelection(); clearBrush(); }
+    return;
+  }
 });
 
 function setTab(tab){

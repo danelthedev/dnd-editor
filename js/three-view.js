@@ -78,12 +78,29 @@ window.addEventListener("blur", () => _keys.clear());
 
 function panStep(){
   if (!_keys.size) return;
-  // forward/right derived from the current view, flattened to the ground plane
-  _fwd.subVectors(ctl.target, camera.position);
+  // Pan basis from the camera orientation, flattened to the ground plane.
+  // A straight-down view has no horizontal "into the screen" direction, so fall
+  // back to the camera's up axis (which is what reads as screen-up when top-down).
+  const q = camera.quaternion;
+  _fwd.set(0, 0, -1);
+  if (q) _fwd.applyQuaternion(q);
   _fwd.y = 0;
-  if (_fwd.lengthSq() < 1e-6) return;
+  if (_fwd.lengthSq() < 1e-6){
+    _fwd.set(0, 1, 0);
+    if (q) _fwd.applyQuaternion(q);
+    _fwd.y = 0;
+  }
+  if (_fwd.lengthSq() < 1e-6) _fwd.subVectors(ctl.target, camera.position);
+  _fwd.y = 0;
+  if (_fwd.lengthSq() < 1e-6) _fwd.set(0, 0, -1);
   _fwd.normalize();
-  _right.set(-_fwd.z, 0, _fwd.x);
+
+  _right.set(1, 0, 0);
+  if (q) _right.applyQuaternion(q);
+  _right.y = 0;
+  if (_right.lengthSq() < 1e-6) _right.set(-_fwd.z, 0, _fwd.x);
+  _right.normalize();
+
   _move.set(0, 0, 0);
   if (_keys.has("w")) _move.add(_fwd);
   if (_keys.has("s")) _move.sub(_fwd);
@@ -116,7 +133,6 @@ function size(){ const r = view.getBoundingClientRect();
   camera.updateProjectionMatrix(); }
 
 new ResizeObserver(size).observe(view); size();
-
 
 export const loader = new STLLoader();
 
@@ -153,8 +169,8 @@ function cluster(geom, cell){
 function decimate(geom, maxTris = 60000){
   if (!geom.attributes.position || triCount(geom) <= 120000) return geom;
   geom.computeBoundingBox();
-  const size = geom.boundingBox.getSize(new THREE.Vector3());
-  let cell = Math.max(size.x, size.y, size.z) / 120, out = geom;
+  const dim = geom.boundingBox.getSize(new THREE.Vector3());
+  let cell = Math.max(dim.x, dim.y, dim.z) / 120, out = geom;
   for (let i = 0; i < 6; i++){
     const nx = cluster(out, cell);
     if (triCount(nx) < 2000) break;
@@ -178,17 +194,16 @@ export function loadSTL(url, meta){
     const c = g.boundingBox.getCenter(new THREE.Vector3());
     const s = g.boundingBox.getSize(new THREE.Vector3());
     g.translate(-c.x, -c.y, -c.z);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x9fb4cc, metalness: 0.05, roughness: 0.7,
-});
+    const mat = new THREE.MeshStandardMaterial({ color: 0x9fb4cc, metalness: 0.05, roughness: 0.7 });
     mesh = new THREE.Mesh(g, mat);
     mesh.scale.setScalar(modelScale(meta.r + "/" + meta.p, g));
-    if (sel && invKey(sel) === meta.r + "/" + meta.p && isStandee(dItem(meta.r + "/" + meta.p))){ $("mscaleWrap").hidden = false; $("sval").textContent = "×" + (Math.round(modelScale(meta.r + "/" + meta.p, g) * 100) / 100); }
+    if (sel && invKey(sel) === meta.r + "/" + meta.p && isStandee(dItem(meta.r + "/" + meta.p))){ $("mscaleWrap").hidden = false; $("sval").textContent = "\u00d7" + (Math.round(modelScale(meta.r + "/" + meta.p, g) * 100) / 100); }
     scene.add(mesh);
     fitTo(mesh);
     const mb = (meta.s/1048576);
-    showInfo(`${meta.n} — ${mb < 1 ? Math.round(meta.s/1024)+" KB" : mb.toFixed(1)+" MB"} · ` +
-      `${(g.attributes.position.count/3).toLocaleString()} tris · ` +
-      `${s.x.toFixed(0)}×${s.y.toFixed(0)}×${s.z.toFixed(0)} mm`);
+    showInfo(`${meta.n} \u2014 ${mb < 1 ? Math.round(meta.s/1024)+" KB" : mb.toFixed(1)+" MB"} \u00b7 ` +
+      `${(g.attributes.position.count/3).toLocaleString()} tris \u00b7 ` +
+      `${s.x.toFixed(0)}\u00d7${s.y.toFixed(0)}\u00d7${s.z.toFixed(0)} mm`);
   }, undefined, () => { $("load").style.display = "none"; showInfo("load failed: " + meta.n); });
 }
 
@@ -201,8 +216,7 @@ export async function loadCustom(it){
   let asm;
   try {
     asm = await assemble(c.parts, i => new THREE.MeshStandardMaterial({
-      color: pal[i % pal.length], metalness: 0.05, roughness: 0.7,
-}));
+      color: pal[i % pal.length], metalness: 0.05, roughness: 0.7 }));
   } catch (e){ $("load").style.display = "none"; showInfo("load failed: " + it.n); return; }
   $("load").style.display = "none";
   mesh = asm.group;
@@ -211,9 +225,9 @@ export async function loadCustom(it){
   let tris = 0;
   mesh.traverse(o => { if (o.geometry) tris += o.geometry.attributes.position.count / 3; });
   const s = asm.size;
-  showInfo(`${it.n} — custom, ${c.parts.length} parts: ` +
-    c.parts.map(r => r.role + "=" + r.p.split("/").pop()).join(" · ") +
-    ` — ${Math.round(tris).toLocaleString()} tris · ${s.x.toFixed(0)}×${s.y.toFixed(0)}×${s.z.toFixed(0)} mm`);
+  showInfo(`${it.n} \u2014 custom, ${c.parts.length} parts: ` +
+    c.parts.map(r => r.role + "=" + r.p.split("/").pop()).join(" \u00b7 ") +
+    ` \u2014 ${Math.round(tris).toLocaleString()} tris \u00b7 ${s.x.toFixed(0)}\u00d7${s.y.toFixed(0)}\u00d7${s.z.toFixed(0)} mm`);
 }
 
 function tick(){ requestAnimationFrame(tick);

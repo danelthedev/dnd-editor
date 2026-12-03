@@ -13,14 +13,17 @@ each piece you own, and design dungeons on a grid.
 - **Inventory** — select any model and set how many you physically printed with the −/+ stepper in
   the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json`
   (`GET/POST /api/inventory`, count 0 removes the entry).
-- **Dungeon editor** — 32×32 inch grid at half-inch resolution, footprints measured from real geometry
+- **Dungeon editor** — 64×64 inch build area (4096 in²) drawn on an infinite-feeling grid (dim ½″, brighter 1″ lines that follow the camera; the blue outline marks the actual buildable board). Half-inch resolution, footprints measured from real geometry
   and scaled to print size. Click any tree row to load the brush; a semi-transparent ghost follows the
   cursor (red = blocked). Left-click paints, right-click deletes (a white wireframe previews the target,
   no brush needed), R rotates, overlapping placements are refused. Minis snap to whole inches and need a
   tile underneath; props place freely; both sit at measured height. Ctrl+Z / Ctrl+R (or Ctrl+Shift+Z /
   Ctrl+Y) undo/redo. With no brush selected, click a placed piece to select it (green outline) and press
-  **X** to delete it. Ctrl+click adds pieces to the selection, and dragging with no brush draws a
-  selection rectangle. Right-click drops the brush. **Esc** clears both the selection and the brush.
+  **X** to delete it. Ctrl+click adds pieces to the selection, and dragging on empty grid draws a
+  selection rectangle. Drag a piece to move the whole selection (Shift locks the axis, Alt duplicates,
+  Esc cancels); R rotates the selection around its centre, arrows nudge it. Every move/rotate is one
+  undo step and is refused — with a red flash — if the result would overlap, leave the board, or drop a
+  mini off a tile. Right-click drops the brush. **Esc** clears both the selection and the brush.
   Moving a piece means delete + re-place. Layouts live in `~/Dungeons&Dragons/dungeons/<id>/design.json`
   (`GET/POST/DELETE /api/dungeons`, v2 half-cell coords; older layouts auto-migrate). The top-right
   overlay lists need vs inventory with missing highlighted, plus an OpenLock clip estimate shown as
@@ -39,7 +42,10 @@ each piece you own, and design dungeons on a grid.
 |---|---|
 | Left click | Paint with the current brush, or select a placed piece when no brush is active |
 | Ctrl + click | Add/remove that piece from the selection |
-| Drag (no brush) | Rectangle select — everything the box touches |
+| Drag empty grid (no brush) | Rectangle select — everything the box touches |
+| Drag a piece (no brush) | Move the whole selection; Shift locks the axis, Alt duplicates, Esc cancels. A blocked spot holds the piece at its last valid position and tints the outline red |
+| Arrow keys | Nudge selection ½″ (Shift = 1″) |
+| R / Shift+R | Rotate selection 90° CW / CCW (rotates the brush when nothing is selected) |
 | X | Delete every selected piece |
 | Middle-drag | Orbit the camera |
 | Mouse wheel | Zoom in / out |

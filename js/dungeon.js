@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { DU, DGRID, HU, HGRID, LOCK_TAGS, TILEISH } from './config.js';
 import { $, key2rc, covers, cellPos, rotFP } from './util.js';
 import { state, inv, setSel, dItem, invKey, sel } from './state.js';
-import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, fpCells, matFor, kindColor, modelScale } from './three-view.js';
+import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
 import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
 import { apiListDungeons, apiGetDungeon, apiSaveDungeon, apiDeleteDungeon } from './api.js';
@@ -73,7 +73,44 @@ export function redoDungeon(){
   restoreDungeon(redoStack.pop());
 }
 
-let dgrp = null, dgrid = null, ghostBox = null, ghostMesh = null, hoverBox = null, dLoaded = false, hoverCell = null, dToken = 0;
+let dgrp = null, dgrid = null, dbounds = null, ghostBox = null, ghostMesh = null, hoverBox = null, dLoaded = false, hoverCell = null, dToken = 0;
+
+// The visible grid is 8x the buildable board and re-centres on the camera every
+// frame (snapped to half-cell steps), so its edges never enter view: it reads as
+// infinite. The real buildable area is drawn as an outline instead.
+const GRID_CELLS = HGRID * 8;
+
+export function dungeonGrid(){ return dgrid; }
+
+function buildGrid(){
+  dgrid = new THREE.Group();
+  const minor = new THREE.GridHelper(GRID_CELLS * HU, GRID_CELLS, 0x232b36, 0x232b36);
+  const major = new THREE.GridHelper(GRID_CELLS * HU, GRID_CELLS / 2, 0x33414f, 0x33414f);
+  major.position.y = 0.2;
+  dgrid.add(minor, major);
+
+  const half = HGRID * HU / 2;
+  const pts = [
+    -half, 0.4, -half, half, 0.4, -half,
+    half, 0.4, -half, half, 0.4, half,
+    half, 0.4, half, -half, 0.4, half,
+    -half, 0.4, half, -half, 0.4, -half,
+  ];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+  dbounds = new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+    color: 0x7cc4ff, transparent: true, opacity: 0.5 }));
+  dbounds.visible = false;
+  scene.add(dbounds);
+
+  dgrid.visible = false;
+  scene.add(dgrid);
+  tickHooks.push(() => {
+    if (!dgrid || !dgrid.visible) return;
+    dgrid.position.x = Math.round(ctl.target.x / HU) * HU;
+    dgrid.position.z = Math.round(ctl.target.z / HU) * HU;
+  });
+}
 
 export const CLIP_KEY = "tiles/bases/clips/OpenLOCK_Clip_v5.4.stl";
 
@@ -421,7 +458,7 @@ export function eraseAt(x, z){
 
 let pdPos = null;
 
-let boxEl = null, boxStart = null;
+let boxEl = null, boxStart = null, grab = null;
 
 function showBox(x0, y0, x1, y1){
   if (!boxEl){
@@ -441,8 +478,30 @@ function hideBox(){ if (boxEl) boxEl.style.display = "none"; }
 renderer.domElement.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;
   pdPos = [e.clientX, e.clientY];
-  // a drag marquee only makes sense with no brush active
-  if (state.tab === "dungeon" && dcur && !brush) boxStart = [e.clientX, e.clientY];
+  if (state.tab !== "dungeon" || !dcur) return;
+  if (brush) return;                       // painting, not selecting
+  const c = eventCell(e);
+  const hit = c ? findPlacementAt(c[0], c[1]) : null;
+  if (hit && !(e.ctrlKey || e.metaKey)){
+    // grab: dragging this piece moves the whole selection
+    const entry = hit.standee !== undefined
+      ? {kind: "standee", ref: hit.pl}
+      : {kind: "tile", key: hit.key};
+    if (!selection.some(x => sameEntry(x, entry))){ selection = [entry]; updateSelection(); }
+    grab = {
+      start: c,
+      snap: snapDungeon(),
+      sel: snapshotSelection(),
+      duplicate: !!e.altKey,
+      items: placements(),
+      last: [0, 0],
+      good: [0, 0],          // last delta that produced a valid layout
+      moved: false,
+      blocked: false,
+    };
+    return;
+  }
+  boxStart = [e.clientX, e.clientY];       // rubber band
 });
 
 renderer.domElement.addEventListener("pointerup", e => {
@@ -450,9 +509,21 @@ renderer.domElement.addEventListener("pointerup", e => {
   const dx = e.clientX - pdPos[0], dy = e.clientY - pdPos[1];
   const isDrag = dx * dx + dy * dy > 36;
   const start = boxStart;
-  pdPos = null; boxStart = null;
+  const g = grab;
+  pdPos = null; boxStart = null; grab = null;
   hideBox();
   if (e.button !== 0 || !dcur) return;
+
+  if (g){
+    selBoxMat.color.setHex(0x9cff8f);
+    if (g.moved && stateValid()){
+      commit(g.snap);
+      renderDungeon();
+    } else if (g.blocked){
+      flashSelection();
+    }
+    return;
+  }
   if (isDrag && start){
     const a = eventCellRaw({clientX: start[0], clientY: start[1]});
     const b = eventCellRaw(e);
@@ -479,6 +550,41 @@ renderer.domElement.addEventListener("pointermove", e => {
     if (hoverBox) hoverBox.visible = false;
     return;
   }
+  if (grab){
+    const cur = eventCellRaw(e);
+    if (!cur) return;
+    let dx = cur[0] - grab.start[0], dz = cur[1] - grab.start[1];
+    const step = moveStep(grab.items);
+    dx = Math.round(dx / step) * step;
+    dz = Math.round(dz / step) * step;
+    if (e.shiftKey){                       // axis lock
+      if (Math.abs(dx) > Math.abs(dz)) dz = 0; else dx = 0;
+    }
+    if (dx === grab.last[0] && dz === grab.last[1]) return;
+    grab.last = [dx, dz];
+
+    const tryDelta = (ddx, ddz) => {
+      revertTo(grab.snap, grab.sel);
+      const its = placements();
+      if (!its.length) return false;
+      const ok = grab.duplicate ? applyDuplicate(its, ddx, ddz) : applyTranslate(its, ddx, ddz);
+      return ok && stateValid();
+    };
+
+    if (tryDelta(dx, dz)){
+      grab.good = [dx, dz];
+      grab.blocked = false;
+    } else {
+      // cursor spot is blocked: hold the piece where it last legally fitted
+      grab.blocked = true;
+      revertTo(grab.snap, grab.sel);
+      if (grab.good[0] || grab.good[1]) tryDelta(grab.good[0], grab.good[1]);
+    }
+    grab.moved = !!(grab.good[0] || grab.good[1]);
+    selBoxMat.color.setHex(grab.blocked ? 0xff5c5c : 0x9cff8f);
+    renderDungeon();
+    return;
+  }
   if (boxStart && pdPos){
     const dx = e.clientX - pdPos[0], dy = e.clientY - pdPos[1];
     if (dx * dx + dy * dy > 36) showBox(boxStart[0], boxStart[1], e.clientX, e.clientY);
@@ -488,12 +594,9 @@ renderer.domElement.addEventListener("pointermove", e => {
 });
 
 export async function enterDungeon(){
-  if (!dgrid){
-    dgrid = new THREE.GridHelper(DGRID * DU, HGRID, 0x7cc4ff, 0x2a3340);
-    dgrid.visible = false; scene.add(dgrid);
-  }
+  if (!dgrid) buildGrid();
   if (!dgrp){ dgrp = new THREE.Group(); scene.add(dgrp); }
-  dgrid.visible = true; grid.visible = false;
+  dgrid.visible = true; dbounds.visible = true; grid.visible = false;
   clearMesh(); $("preview").style.display = "none";
   camera.position.set(DGRID * DU * 0.3, DGRID * DU * 0.55, DGRID * DU * 0.3);
   ctl.target.set(0, 0, 0); ctl.update();
@@ -505,6 +608,7 @@ export async function enterDungeon(){
 export function exitDungeon(){
   dToken++;
   if (dgrid) dgrid.visible = false;
+  if (dbounds) dbounds.visible = false;
   grid.visible = true;
   if (ghostBox) ghostBox.visible = false;
   if (ghostMesh) ghostMesh.visible = false;
@@ -524,6 +628,26 @@ export async function refreshDungeons(){
   if (dcur && dcur.id) $("dlist").value = dcur.id;
 }
 
+// Centre the view on the layout's content (coordinates are absolute on the
+// board, so a layout authored on a smaller board sits off to one side).
+function focusOnContent(){
+  if (!dcur) return;
+  const items = [];
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    const it = dItem(pl.k);
+    const [x, z] = key2rc(k);
+    items.push({x, z, fp: rotFP(it ? fpCells(it, pl.k) : [2, 2], pl.r)});
+  }
+  if (!items.length) return;
+  const b = groupBounds(items);
+  const wx = ((b.x1 + b.x2) / 2 - HGRID / 2) * HU;
+  const wz = ((b.z1 + b.z2) / 2 - HGRID / 2) * HU;
+  camera.position.x += wx - ctl.target.x;
+  camera.position.z += wz - ctl.target.z;
+  ctl.target.set(wx, 0, wz);
+  ctl.update();
+}
+
 export async function openDungeon(id){
   if (!id){
     dcur = null; undoStack.length = 0; redoStack.length = 0; $("dname").value = "";
@@ -537,6 +661,7 @@ export async function openDungeon(id){
   $("dname").value = dcur ? dcur.name : "";
   dirty = false; $("dsave").textContent = "Save";
   renderDungeon();
+  focusOnContent();
 }
 
 $("dlist").onchange = e => {
@@ -738,6 +863,251 @@ function updateSelection(){
   }
 }
 
+// ---------- whole-layout validation ----------
+// Tiles may not overlap or leave the board; standees may not overlap each other;
+// minis must stand on tiles and sit on whole inches. Data-level only.
+export function stateValid(){
+  if (!dcur) return true;
+  const occ = new Set();
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    const it = dItem(pl.k);
+    if (isStandee(it)) continue;
+    const [x, z] = key2rc(k);
+    const fp = rotFP(it ? fpCells(it, pl.k) : [2, 2], pl.r);
+    if (x < 0 || z < 0 || x + fp[0] > HGRID || z + fp[1] > HGRID) return false;
+    for (const c of covers(x, z, fp)){
+      if (occ.has(c)) return false;
+      occ.add(c);
+    }
+  }
+  const sds = dcur.standees || [];
+  for (let i = 0; i < sds.length; i++){
+    const s = sds[i], it = dItem(s.k);
+    const fp = rotFP(it ? fpCells(it, s.k) : [2, 2], s.r);
+    if (s.x < 0 || s.z < 0 || s.x + fp[0] > HGRID || s.z + fp[1] > HGRID) return false;
+    if (it && it.k === "mini"){
+      if (s.x % 2 || s.z % 2) return false;
+      for (const c of covers(s.x, s.z, fp)) if (!occ.has(c)) return false;
+    }
+    for (let j = 0; j < sds.length; j++){
+      if (i === j) continue;
+      const o = sds[j], it2 = dItem(o.k);
+      const f2 = rotFP(it2 ? fpCells(it2, o.k) : [2, 2], o.r);
+      if (s.x < o.x + f2[0] && o.x < s.x + fp[0] && s.z < o.z + f2[1] && o.z < s.z + fp[1]) return false;
+    }
+  }
+  return true;
+}
+
+// Restores cells/standees only; selection is restored separately because
+// previews rewrite selected tile keys.
+function loadData(json){
+  const d = JSON.parse(json);
+  dcur.cells = d.cells || {};
+  dcur.standees = d.standees || [];
+}
+
+// Selection captured as plain data so it survives a data restore:
+// standees are addressed by index (snapshots preserve array order).
+function snapshotSelection(){
+  return selection.map(e => e.kind === "tile"
+    ? {kind: "tile", key: e.key}
+    : {kind: "standee", idx: (dcur.standees || []).indexOf(e.ref)});
+}
+
+function restoreSelection(list){
+  selection = list.map(e => e.kind === "tile"
+    ? (dcur.cells[e.key] ? {kind: "tile", key: e.key} : null)
+    : (e.idx >= 0 && e.idx < (dcur.standees || []).length
+        ? {kind: "standee", ref: dcur.standees[e.idx]} : null)
+  ).filter(Boolean);
+}
+
+function revertTo(snap, sel){
+  loadData(snap);
+  restoreSelection(sel);
+}
+
+// ---------- group transforms ----------
+function groupBounds(items){
+  let x1 = Infinity, z1 = Infinity, x2 = -Infinity, z2 = -Infinity;
+  for (const s of items){
+    x1 = Math.min(x1, s.x); z1 = Math.min(z1, s.z);
+    x2 = Math.max(x2, s.x + s.fp[0]); z2 = Math.max(z2, s.z + s.fp[1]);
+  }
+  return {x1, z1, x2, z2};
+}
+
+// Snap step: whole inches when a mini is in the selection, else half cells.
+function moveStep(items){
+  return items.some(s => s.it && s.it.k === "mini") ? 2 : 1;
+}
+
+function tileAt(key){ return dcur.cells[key]; }
+
+// Translate every selected piece. Tiles carry along unselected standees whose
+// anchor sits inside the tile's footprint (they are not moved twice).
+function applyTranslate(items, dx, dz){
+  const chosen = new Set(selection.map(e => e.kind === "standee" ? e.ref : null).filter(Boolean));
+  const result = [];
+  for (const s of items){
+    if (s.kind === "tile"){
+      const key = s.key, pl = tileAt(key);
+      if (!pl) continue;
+      if (dcur.cells[(s.x + dx) + "," + (s.z + dz)] && !selection.some(e => e.kind === "tile" && e.key === (s.x + dx) + "," + (s.z + dz))) return false;
+      result.push({from: key, to: (s.x + dx) + "," + (s.z + dz), pl});
+      for (const st of (dcur.standees || [])){
+        if (chosen.has(st)) continue;
+        if (st.x >= s.x && st.x < s.x + s.fp[0] && st.z >= s.z && st.z < s.z + s.fp[1]){
+          st.x += dx; st.z += dz;
+        }
+      }
+    }
+  }
+  for (const m of result){
+    delete dcur.cells[m.from];
+    dcur.cells[m.to] = m.pl;
+  }
+  // keep tile selection pointing at the new anchors
+  selection = selection.map(e => {
+    if (e.kind !== "tile") return e;
+    const hit = result.find(r => r.from === e.key);
+    return hit ? {kind: "tile", key: hit.to} : e;
+  });
+  for (const s of items){
+    if (s.kind === "standee"){ s.pl.x += dx; s.pl.z += dz; }
+  }
+  return true;
+}
+
+function cloneSelection(){
+  const out = [];
+  for (const e of selection){
+    if (e.kind === "tile"){
+      const pl = dcur.cells[e.key];
+      if (pl) out.push({kind: "tile", pl: JSON.parse(JSON.stringify(pl))});
+    } else {
+      out.push({kind: "standee", pl: {k: e.ref.k, r: e.ref.r, x: e.ref.x, z: e.ref.z}});
+    }
+  }
+  return out;
+}
+
+function applyDuplicate(items, dx, dz){
+  const added = [];
+  for (const s of items){
+    if (s.kind === "tile"){
+      const key = (s.x + dx) + "," + (s.z + dz);
+      if (dcur.cells[key]) return false;
+      dcur.cells[key] = JSON.parse(JSON.stringify(tileAt(s.key)));
+      added.push({kind: "tile", key});
+    } else {
+      if (dcur.standees.some(o => o.x === s.x + dx && o.z === s.z + dz)) return false;
+      const copy = {k: s.pl.k, r: s.pl.r, x: s.x + dx, z: s.z + dz};
+      dcur.standees.push(copy);
+      added.push({kind: "standee", ref: copy});
+    }
+  }
+  selection = added;
+  return true;
+}
+
+function commit(snap){
+  undoStack.push(snap);
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack.length = 0;
+  markDirty();
+}
+
+// Move the selection by (dx,dz) cells. Returns true when committed.
+export function moveSelection(dx, dz, opts){
+  if (!dx && !dz) return false;
+  const items = placements();
+  if (!items.length) return false;
+  const snap = snapDungeon();
+  const sel = snapshotSelection();
+  const ok = (opts && opts.duplicate) ? applyDuplicate(items, dx, dz) : applyTranslate(items, dx, dz);
+  if (!ok || !stateValid()){
+    revertTo(snap, sel); renderDungeon(); flashSelection();
+    return false;
+  }
+  commit(snap);
+  renderDungeon();
+  return true;
+}
+
+// Rotate the selection as a rigid group about its bounding-box centre.
+export function rotateSelection(dir){
+  const items = placements();
+  if (!items.length) return false;
+  const snap = snapDungeon();
+  const sel = snapshotSelection();
+  const b = groupBounds(items);
+  const cx = (b.x1 + b.x2) / 2, cz = (b.z1 + b.z2) / 2;
+  const s = dir < 0 ? -1 : 1;
+  const plan = [];
+  for (const it of items){
+    const px = it.x + it.fp[0] / 2 - cx;
+    const pz = it.z + it.fp[1] / 2 - cz;
+    // 90 deg step: swap axes, apply direction
+    const nx = s > 0 ? -pz : pz;
+    const nz = s > 0 ? px : -px;
+    const nfp = [it.fp[1], it.fp[0]];
+    plan.push({item: it, x: cx + nx - nfp[0] / 2, z: cz + nz - nfp[1] / 2});
+  }
+  // snap the rotated group back onto the grid (thin odd pieces land on halves)
+  const minX = Math.min(...plan.map(p => p.x));
+  const minZ = Math.min(...plan.map(p => p.z));
+  const shiftX = Math.round(minX) - minX, shiftZ = Math.round(minZ) - minZ;
+  for (const p of plan){
+    p.x = Math.round(p.x + shiftX);
+    p.z = Math.round(p.z + shiftZ);
+  }
+  // apply: move anchors, swap footprint dims via rotation property
+  const movedTiles = [];
+  for (const p of plan){
+    const it = p.item;
+    it.pl.r = (it.pl.r + (s > 0 ? 90 : 270)) % 360;
+    if (it.kind === "tile"){
+      movedTiles.push({oldKey: it.key, newKey: p.x + "," + p.z, pl: it.pl});
+    } else {
+      it.pl.x = p.x; it.pl.z = p.z;
+    }
+  }
+  for (const m of movedTiles){
+    if (m.oldKey !== m.newKey && dcur.cells[m.newKey] && !selection.some(e => e.kind === "tile" && e.key === m.newKey)) {
+      revertTo(snap, sel); renderDungeon(); flashSelection(); return false;
+    }
+  }
+  for (const m of movedTiles) delete dcur.cells[m.oldKey];
+  for (const m of movedTiles) dcur.cells[m.newKey] = m.pl;
+  selection = selection.map(e => {
+    if (e.kind !== "tile") return e;
+    const m = movedTiles.find(x => x.oldKey === e.key);
+    return m ? {kind: "tile", key: m.newKey} : e;
+  });
+  if (!stateValid()){
+    revertTo(snap, sel); renderDungeon(); flashSelection();
+    return false;
+  }
+  commit(snap);
+  renderDungeon();
+  return true;
+}
+
+// Arrow-key nudge: 1 half cell, or a whole inch with inch=true.
+export function nudgeSelection(dx, dz, inch){
+  const step = inch ? 2 : 1;
+  return moveSelection(dx * step, dz * step);
+}
+
+let flashTimer = 0;
+function flashSelection(){
+  selBoxMat.color.setHex(0xff5c5c);
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => selBoxMat.color.setHex(0x9cff8f), 320);
+}
+
 export function deleteSelected(){
   const items = placements();
   if (!items.length) return false;
@@ -751,5 +1121,16 @@ export function deleteSelected(){
   }
   selection = [];
   markDirty(); renderDungeon();
+  return true;
+}
+
+// Esc during a drag puts everything back.
+export function cancelDrag(){
+  if (!grab) return false;
+  revertTo(grab.snap, grab.sel);
+  selBoxMat.color.setHex(0x9cff8f);
+  grab = null; pdPos = null; boxStart = null;
+  hideBox();
+  renderDungeon();
   return true;
 }
