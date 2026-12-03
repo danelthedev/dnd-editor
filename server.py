@@ -6,14 +6,30 @@ import os
 import re
 import shutil
 import sys
+import time
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = "/home/danel/Dungeons&Dragons"
-ROOTS = {r: os.path.realpath(os.path.join(BASE_DIR, r)) for r in
-         ["tiles", "miniatures", "scatter", "buildings", "boats", "landscapes",
-          "dungeonsticks", "places_of_power", "magnetic_wall_hangings", "tools"]}
-TILES = ROOTS["tiles"]
+INDEX = os.path.join(HERE, "index.json")
+# roots are auto-discovered from the filesystem (see scan.discover_roots)
+sys.path.insert(0, HERE)
+import scan  # noqa: E402
+
+
+def refresh_roots():
+    global ROOTS, TILES
+    ROOTS = {r: os.path.realpath(os.path.join(BASE_DIR, r)) for r in scan.discover_roots()}
+    TILES = ROOTS.get("tiles", os.path.realpath(os.path.join(BASE_DIR, "tiles")))
+
+
+def rebuild_index():
+    scan.main(INDEX)
+    refresh_roots()
+
+
+ROOTS, TILES = {}, os.path.join(BASE_DIR, "tiles")
+refresh_roots()
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
 CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
 os.makedirs(CUSTOM, exist_ok=True)
@@ -101,6 +117,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(os.path.join(HERE, "app.js"))
         if p == "/api/index":
             idx = os.path.join(HERE, "index.json")
+            if not os.path.exists(idx) or time.time() - os.path.getmtime(idx) > 2:
+                try:
+                    rebuild_index()
+                except Exception:
+                    pass
             if not os.path.exists(idx):
                 msg = b'{"error":"no index.json, run: python3 scan.py"}'
                 self.send_response(503)

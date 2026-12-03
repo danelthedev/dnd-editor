@@ -6,7 +6,7 @@ if [ -f .pid ] && kill -0 "$(cat .pid)" 2>/dev/null; then
   echo "already running: http://localhost:$PORT (pid $(cat .pid))"
   exit 0
 fi
-[ -f index.json ] || python3 scan.py
+python3 scan.py >/dev/null   # index is refreshed at startup and on demand
 nohup python3 server.py "$PORT" > server.log 2>&1 &
 echo $! > .pid
 sleep 1

@@ -16,9 +16,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 BASE = "/home/danel/Dungeons&Dragons"
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "index.json")
 
-ROOTS = ["tiles", "miniatures", "scatter", "buildings", "boats", "landscapes",
-         "dungeonsticks", "places_of_power", "magnetic_wall_hangings", "tools"]
-SKIP_ROOTS = {"custom"}
+SKIP_ROOTS = {"custom"}  # written by the app itself
+
+
+def discover_roots():
+    """Every top-level folder under BASE that holds at least one .stl."""
+    out = []
+    try:
+        names = sorted(os.listdir(BASE))
+    except OSError:
+        return out
+    for name in names:
+        if name.startswith(".") or name in SKIP_ROOTS:
+            continue
+        path = os.path.join(BASE, name)
+        if not os.path.isdir(path):
+            continue
+        for _dirpath, _ds, fs in os.walk(path):
+            if any(f.lower().endswith(".stl") for f in fs):
+                out.append(name)
+                break
+    return out
 
 TAGS = ["openlock", "openforge", "dragonlock", "dragonbite", "magnetic",
         "infinitylock", "plain", "flex", "unsupported", "topless",
@@ -41,6 +59,8 @@ def kind(root, pl):
         return "base" if "miniature_bases" in pl else "mini"
     if root == "tools":
         return "tool"
+    if "miniature_bases" in pl or pl.startswith("bases/"):
+        return "base"
     if root == "tiles":
         if "/clips/" in pl or pl.startswith("clips/"): return "clip"
         if "bases/" in pl: return "base"
@@ -53,9 +73,11 @@ def kind(root, pl):
     return "terrain"
 
 
-def main():
+def main(out=None):
+    out = out or OUT
     items, missing = [], []
-    for root in ROOTS:
+    roots = discover_roots()
+    for root in roots:
         base = os.path.join(BASE, root)
         if not os.path.isdir(base):
             missing.append(root)
@@ -85,11 +107,11 @@ def main():
                     "y": syskey(pl) if root == "tiles" else "misc",
                 })
     items.sort(key=lambda d: (d["c"], d["p"].lower()))
-    payload = {"base": BASE, "roots": [r for r in ROOTS if r not in missing],
+    payload = {"base": BASE, "roots": [r for r in roots if r not in missing],
                "count": len(items), "items": items}
-    with open(OUT, "w") as fh:
+    with open(out, "w") as fh:
         json.dump(payload, fh)
-    print(f"{len(items)} models -> {OUT}")
+    print(f"{len(items)} models -> {out}")
     if missing:
         print("skipped missing roots:", ", ".join(missing))
 

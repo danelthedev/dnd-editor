@@ -8,7 +8,7 @@ Later: piece manager, dungeon designer.
 ## Stack (deliberately boring)
 - Frontend: static HTML + vanilla JS, Three.js via CDN importmap (pinned 0.160.0). No npm, no build.
 - Backend: Python stdlib `server.py` (ThreadingHTTPServer). Serves UI, `/api/index`, `/tiles/*`.
-- Index: `scan.py` walks every model root under `~/Dungeons&Dragons` (tiles, miniatures, scatter, buildings, boats, landscapes, dungeonsticks, places_of_power, magnetic_wall_hangings, tools) → `index.json` (~11.7k models with collection/kind/connector metadata). Re-run it after adding models.
+- Index: `scan.py` auto-discovers every top-level folder under `~/Dungeons&Dragons` that contains STLs (except `custom`) → `index.json` (~11.7k models with collection/kind/connector metadata). The server rebuilds it on start and whenever `/api/index` is requested with an index older than 2s, so dropping new models/folders just needs a page refresh.
 - Assets served per root: `/src/<root>/<path>`. `/tiles/...` kept as an alias.
 - Customs: `+ Custom tile` builder (base + floor + optional wall, stacked 3D preview, drag-to-move). Saved server-side in `~/Dungeons&Dragons/custom/<id>/` as `tile.json` (recipe) **and** `tile.stl` (merged, print-ready binary STL, Z-up). API: `GET/POST /api/customs`, `PUT/GET /api/customs/<id>/stl`, `DELETE /api/customs/<id>`. Edit via ✎, download via ⤓, delete via ✕. Older tiles get their STL auto-generated on next load.
 
