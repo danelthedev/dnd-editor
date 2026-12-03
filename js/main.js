@@ -5,7 +5,8 @@ import { fpOf, labelOf, pillsOf } from './items.js';
 import { state, customs, byPath, setCustoms, setColOrder, setInv, setScales } from './state.js';
 import { apiListCustoms, apiSaveCustom, apiGetInventory, apiGetScales } from './api.js';
 import { exportSTL } from './custom.js';
-import { render } from './library.js';
+import { render, updateMeta } from './library.js';
+import { clearMesh } from './three-view.js';
 import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
 apiGetInventory().then(counts => { setInv(counts); render(); }).catch(() => {});
@@ -73,8 +74,15 @@ function setTab(tab){
   if (tab === "dungeon") enterDungeon(); else exitDungeon();
   if (tab === "dungeon") $("brushQ").value = state.q;
   if (tab === "tiles") $("q").value = state.q;
+  if (tab !== "models"){
+    clearMesh();
+    updateMeta(null);
+    $("preview").style.display = "none";
+    document.querySelectorAll("#tree .f.sel").forEach(b => b.classList.remove("sel"));
+  }
   syncFilterUI();
   placeClipTab();
+  document.body.dataset.tab = tab;
   document.body.classList.toggle("tabdungeon", tab === "dungeon");
   $("rzR").style.display = tab === "dungeon" ? "" : "none";
   $("printBar").hidden = tab !== "dungeon";
@@ -193,6 +201,8 @@ $("tab-models").onclick = () => setTab("models");
 
 $("tab-dungeon").onclick = () => setTab("dungeon");
 
+setTab(state.tab);   // establish body[data-tab], filter UI and panel visibility on boot
+
 fetch("/api/index").then(r => r.json()).then(async j => {
   if (j.error){ $("stats").textContent = j.error; return; }
   state.items = j.items.filter(i => i.e === ".stl");
@@ -200,14 +210,6 @@ fetch("/api/index").then(r => r.json()).then(async j => {
 
   { const cc0 = {}; state.items.forEach(i => cc0[i.c] = (cc0[i.c] || 0) + 1);
     setColOrder(["all", ...Object.keys(cc0).sort((a, b) => cc0[b] - cc0[a])]); }
-  $("ccon").innerHTML = '<option value="all">Any lock</option>' +
-    CONN.map(t => `<option value="${t}">${CONN_NAMES[t]}</option>`).join("");
-  const ds = {};
-  state.items.forEach(i => { if (i._fp) i._fp.forEach(v => ds[v] = 1); });
-  const dopts = '<option value="all">Any $</option>' +
-    Object.keys(ds).sort((a, b) => a - b).map(v => `<option value="${v}">${v}″</option>`).join("");
-  $("cfx").innerHTML = dopts.replaceAll("Any $", "Any X");
-  $("cfy").innerHTML = dopts.replaceAll("Any $", "Any Y");
   try { setCustoms(await apiListCustoms()); }
   catch (e) { setCustoms([]); }
   // backfill STL exports for older customs saved before STL export existed

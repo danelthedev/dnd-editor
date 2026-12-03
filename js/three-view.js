@@ -307,6 +307,7 @@ export async function assemble(parts, matFn){
     const o = parts[i].o || [0, 0, 0];
     m.position.set(-(bb.max.x + bb.min.x) / 2 + o[0], y - bb.min.y + o[1], -(bb.max.z + bb.min.z) / 2 + o[2]);
     m.userData.slot = parts[i].role;
+    m.userData.uid = parts[i].uid;          // builder row identity for dragging
     m.userData.auto = {x: -(bb.max.x + bb.min.x) / 2, yb: y - bb.min.y, z: -(bb.max.z + bb.min.z) / 2};
     y += bb.max.y - bb.min.y;
     group.add(m);

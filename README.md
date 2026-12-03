@@ -11,7 +11,7 @@ each piece you own, and design dungeons on a grid.
 
 ## Features
 - **Inventory** — set how many you physically printed with the `− N +` control that appears on each
-  row of the library (there is no bottom bar any more); the
+  row of the library **only in this tab** (there is no bottom bar any more); the
   total lands in the left menu's status line. Counts persist server-side in `inventory.json`
   (`GET/POST /api/inventory`, count 0 removes the entry).
 - **Dungeon editor** — 64×64 inch build area (4096 in²) drawn on an infinite-feeling grid (dim ½″, brighter 1″ lines that follow the camera; the blue outline marks the actual buildable board). Half-inch resolution, footprints measured from real geometry
@@ -46,8 +46,23 @@ each piece you own, and design dungeons on a grid.
 - **Perf guard** — only the dungeon grid simplifies geometry: meshes over 120k triangles are
   vertex-cluster decimated to ~60k as they enter the grid, so 40MB+ minis stay interactive. The Inventory
   and tile editor always load full resolution, and custom-tile STL export uses the untouched mesh.
+- **Tile editor** — `All / Base / Floors / Walls / Clips / Custom` pills (`Custom` lists only your own
+  built tiles, where the `✎` edit and `✕` delete buttons live — both are hidden outside this tab), connector filter with live counts
+  (`OL supported (n)` / `OL unsupported (n)`), and a tree that merges single-child folder chains, shows a
+  file count per folder and hides empty ones. The library ships the same STL in several collections, so
+  rows are de-duplicated by name+size (preferring a copy you already counted, then the shallowest path).
 - **Custom tiles** — `+ Custom tile` builder (base + floor + optional wall, stacked 3D preview,
-  drag-to-move). Saved in `~/Dungeons&Dragons/custom/<id>/` as `tile.json` (recipe) **and** `tile.stl`
+  drag-to-move). A tile is a **list of parts**: one base plus any number of floor tops and any number of
+  wall/corner/extras, each with its own `+` row, filters, offsets and rotation (`×` removes a row). The
+  modal is split in two: the parts list on the left (scrolls on its own) and the 3D preview filling the
+  right, so a tile with five floors is still readable.
+  **Base, floor and extra are all optional** — pick whichever parts you need, at whatever sizes you like (each slot has its own connector and X/Y filters, so mismatches are your call). The name
+  is only checked when you hit save, the option lists overlay the modal instead of stretching it, the
+  preview camera frames once per open (picking or hovering never moves it), and the builder has its own
+  undo/redo on Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) while the modal is focused. Dragging a part snaps to
+  0.5 mm so edges line up (hold Ctrl for 0.1 mm). Favourited components (★ in the
+  library) are listed first in every dropdown, marked with a gold star. Saved in `~/Dungeons&Dragons/custom/<id>/` as
+  `tile.json` (recipe) **and** `tile.stl`
   (merged, print-ready). API: `GET/POST /api/customs`, `PUT/GET /api/customs/<id>/stl`,
   `DELETE /api/customs/<id>`. Edit via ✎, download via ⤓, delete via ✕.
 

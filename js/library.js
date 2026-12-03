@@ -53,7 +53,13 @@ function passScope(it){
   if (state.favOnly && !favs.has(keyOf(it))) return false;
   if (state.invOnly && !(inv[invKey(it)] > 0)) return false;
   if (state.q && !(it.n.toLowerCase().includes(state.q) || it.p.toLowerCase().includes(state.q))) return false;
-  if (state.tab === "tiles" && state.type !== "all" && !it.p.toLowerCase().includes(state.type)) return false;
+  if (state.tab === "tiles" && state.type !== "all"){
+    const p = it.p.toLowerCase();
+    const ok = state.type === "custom" ? it.r === "custom"
+      : state.type === "base" ? /(^|\/)bases\//.test(p)
+      : p.includes(state.type);
+    if (!ok) return false;
+  }
   return true;
 }
 
@@ -68,7 +74,7 @@ function olMatch(it, ol){
   if (ol === "all") return true;
   const hasOl = it.t.includes("openlock"), unsup = it.t.includes("unsupported");
   if (ol === "sup") return hasOl && !unsup;
-  if (ol === "unsup") return hasOl && unsup;
+  if (ol === "unsup") return !hasOl || unsup;   // anything that is not plain OL
   return it.t.includes(ol);
 }
 
@@ -118,7 +124,11 @@ function olCounts(items){
 function updateOlSel(id, key, pool){
   const cc = olCounts(pool);
   const cur = state[key];
-  const opts = [{v: "all", l: "Any connector"}, {v: "sup", l: "OL supported"}, {v: "unsup", l: "OL unsupported"}]
+  const nSup = pool.filter(it => olMatch(it, "sup")).length;
+  const nUnsup = pool.filter(it => olMatch(it, "unsup")).length;
+  const opts = [{v: "all", l: `Any connector (${pool.length.toLocaleString()})`},
+                {v: "sup", l: `OL supported (${nSup.toLocaleString()})`},
+                {v: "unsup", l: `OL unsupported (${nUnsup.toLocaleString()})`}]
     .concat(CONN.filter(t => cc[t]).map(t => ({v: t, l: `${CONN_NAMES[t]} (${cc[t].toLocaleString()})`})));
   $(id).innerHTML = opts.map(o => `<option value="${o.v}">${o.l}</option>`).join("");
   if (opts.some(o => o.v === cur)) $(id).value = cur;
@@ -155,8 +165,29 @@ export function pick(it){
   updateMeta(it);
 }
 
+// The library ships the same STL in several collection folders (clips, torches,
+// portcullis parts). Keep one row per (name, size), preferring a copy you
+// already counted, then the shallowest path.
+function dedupeItems(list){
+  const rank = (it) => {
+    const counted = inv[invKey(it)] ? 1 : 0;
+    return [ -counted, it.p.split("/").length, it.p ];
+  };
+  const best = new Map();
+  for (const it of list){
+    const sig = it.n + "|" + it.s;
+    const cur = best.get(sig);
+    if (!cur){ best.set(sig, it); continue; }
+    const a = rank(it), b = rank(cur);
+    if (a[1] < b[1] || (a[1] === b[1] && a[2] < b[2])) best.set(sig, it);
+  }
+  return list.filter(it => best.get(it.n + "|" + it.s) === it);
+}
+
 export function render(){
-  const all = state.items.concat(customItems());
+  // dedupe inside the tab's own scope, otherwise a tools/ copy could shadow the
+  // tile copy and the model would vanish from the tile editor
+  const all = dedupeItems(state.items.concat(customItems()).filter(inTab));
   let items = [];
   for (let pass = 0; pass < 5; pass++){
     const scopeAll = all.filter(passScope);
@@ -191,16 +222,31 @@ export function render(){
     (node[""] ??= []).push(it);
   }
   const esc = s => s.replace(/&/g,"&amp;").replace(/</g,"&lt;");
+  function countIn(n){
+    return (n[""] || []).length +
+      Object.keys(n).filter(k => k !== "").reduce((a, k) => a + countIn(n[k]), 0);
+  }
   function html(node, prefix){
     let h = "";
     const files = node[""] || [];
     files.sort((a,b) => (a._label || a.n).localeCompare(b._label || b.n));
-    for (const d of Object.keys(node).filter(k => k !== "").sort()){
-      const full = prefix ? prefix + "/" + d : d;
-      h += `<details data-path="${esc(full)}"${prefix ? "" : " open"}><summary>${esc(d)}</summary>${html(node[d], full)}</details>`;
+    for (let d of Object.keys(node).filter(k => k !== "").sort()){
+      let sub = node[d], full = prefix ? prefix + "/" + d : d;
+      let label = d;
+      // "openforge_singleprint / OpenForge+Cut+Stone / Walls" reads better merged
+      for (;;){
+        const kids = Object.keys(sub).filter(k => k !== "");
+        if ((sub[""] || []).length || kids.length !== 1) break;
+        label += " / " + kids[0];
+        full += "/" + kids[0];
+        sub = sub[kids[0]];
+      }
+      const n = countIn(sub);
+      if (!n) continue;
+      h += `<details data-path="${esc(full)}"${prefix ? "" : " open"}><summary>${esc(label)}<span class="cnt">${n.toLocaleString()}</span></summary>${html(sub, full)}</details>`;
     }
     for (const f of files)
-      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span>${nameHTML(f)}${invCtl(f)}${f.e === "custom" ? `<span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
+      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span><span class="fbody">${nameHTML(f)}</span>${invCtl(f)}${f.e === "custom" ? `<span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
     return h;
   }
   const open = new Set([...$("tree").querySelectorAll("details[open]")].map(d => d.dataset.path));

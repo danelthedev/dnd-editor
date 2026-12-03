@@ -41,33 +41,34 @@ body.noright #needsHead{justify-content:center;padding:8px 0}
 ::-webkit-scrollbar-corner{background:#14161a}
 #controls input,#controls select{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
 #typeseg{display:flex;gap:6px;flex-wrap:wrap}
-#fp2,#fp3,#cfilt{display:flex;gap:6px}
-#fp2 select,#fp3 select,#cfilt select{flex:1;min-width:0}
+#fp2,#fp3{display:flex;gap:6px}
+#fp2 select,#fp3 select{flex:1;min-width:0}
 #colseg{display:flex;gap:4px;flex-wrap:wrap}
 #colseg button{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:14px;padding:3px 9px;cursor:pointer;font-size:12px}
 #colseg button.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
 #colseg button.zero{opacity:.35}
-#typeseg button{flex:1;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:6px 4px;cursor:pointer;font-size:13px}
+#typeseg button{flex:1;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:6px 3px;cursor:pointer;font-size:12px}
 #typeseg button.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
 #favonly{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
 #favonly.on,#favonly2.on{color:#0b0e11;background:#ffd76a;border-color:#ffd76a}
 #favonly2{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
-#tree .st{position:absolute;left:5px;top:4px;color:var(--dim);cursor:pointer}
+#tree .st{flex:0 0 auto;align-self:center;color:var(--dim);cursor:pointer}
 #tree .st.on{color:#ffd76a}
-#tree .f .nm{padding-left:18px}
-#tree .f:has(.del) .nm{padding-right:58px}
-#tree .f:has(.del) .tags{padding-right:54px}
-#tree .del{position:absolute;top:4px;right:4px;color:var(--dim);cursor:pointer}
+#tree .del{flex:0 0 auto;align-self:center;color:var(--dim);cursor:pointer}
 #tree .del:hover{color:#ff7c7c}
-#tree .edit{position:absolute;top:4px;right:22px;color:var(--dim);cursor:pointer}
+#tree .edit{flex:0 0 auto;align-self:center;color:var(--dim);cursor:pointer}
 #tree .edit:hover{color:var(--acc)}
 #cmodal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
 #cmodal.open{display:flex}
-#cbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(560px,94vw);max-height:92vh;overflow:auto;display:grid;gap:10px}
+#cbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;width:min(1400px,97vw);height:96vh;max-height:96vh;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+#cmain{flex:1;min-height:0;display:flex;gap:14px}
+#cform{flex:0 1 46%;min-width:340px;min-height:0;overflow:auto;display:grid;gap:10px;align-content:start;padding-right:4px}
+#cside{flex:1 1 54%;min-width:320px;min-height:0;display:flex}
+#cside #cprev{flex:1}
 #cbox h3{margin:0;font-size:15px}
-#cbox label{display:grid;gap:4px;font-size:12px;color:var(--dim)}
+#cbox label{display:grid;gap:4px;font-size:12px;color:var(--dim);position:relative}
 #cbox input,#cbox select{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
-#cbox select option,#cfilt select option{background:#111418;color:var(--txt)}
+#cbox select option{background:#111418;color:var(--txt)}
 #cbox .row{display:flex;gap:8px;justify-content:flex-end}
 #cbox .row button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 14px;cursor:pointer}
 #cbox #csave{border-color:var(--acc);color:var(--acc)}
@@ -75,47 +76,63 @@ body.noright #needsHead{justify-content:center;padding:8px 0}
 #cmsg.bad{color:#ff9c9c}
 #cmsg.ok{color:#8fd18f}
 #cnew{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:9px 10px;cursor:pointer;font-size:13px}
-#cprev{height:260px;position:relative;background:#0e1013;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#cprev{position:relative;background:#0e1013;border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:0}
 #cprev canvas{display:block;width:100%!important;height:100%!important}
-#cadj{display:grid;gap:6px}
-#cadj .arow{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);background:#111418;border:1px solid var(--line);border-radius:6px;padding:4px 8px;flex-wrap:wrap}
-#cadj .arow span:first-child{flex:1;min-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#cadj .arow label{display:flex;gap:4px;align-items:center}
-#cadj .arow input{width:56px;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:3px 5px}
-#cadj .arow input::-webkit-outer-spin-button,#cadj .arow input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
-#cadj .arow input[type=number]{-moz-appearance:textfield;appearance:textfield}
-#cadj .arow select{background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:3px 4px}
+#cparts{display:grid;gap:10px}
+.csec{display:grid;gap:6px}
+.csechead{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.4px;text-transform:uppercase;color:var(--dim)}
+.csechead span{flex:1}
+.cadd{background:#242932;color:var(--acc);border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:11px;text-transform:none;letter-spacing:0}
+.cadd:hover{border-color:var(--acc)}
+.crow{display:grid;gap:5px;background:#171a1f;border:1px solid var(--line);border-radius:8px;padding:7px 8px;position:relative}
+.crowhead{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--dim)}
+.clabel{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crm{color:var(--dim);cursor:pointer;padding:0 4px;border-radius:4px}
+.crm:hover{color:#ff9c9c;background:#3a2226}
+#cbox .cadjline{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--dim);flex-wrap:wrap}
+#cbox .cadjline label{display:flex;gap:3px;align-items:center}
+#cbox .cadjline input{width:44px;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:2px 4px;font-size:11px}
+#cbox .cadjline input::-webkit-outer-spin-button,#cbox .cadjline input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#cbox .cadjline input[type=number]{-moz-appearance:textfield;appearance:textfield}
+#cbox .cadjline select{background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:2px 3px;font-size:11px}
 .tags i{font-style:normal;font-size:10px;line-height:1.6;color:var(--dim);background:#0b0e11;border:1px solid var(--line);border-radius:8px;padding:0 6px;white-space:nowrap}
 .tags i:first-child{color:var(--acc)}
 .picklist div .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .picklist div .tags{display:flex;justify-content:flex-end;gap:3px;margin-top:1px}
-.pickrow{display:flex;gap:4px}
+.pickrow{display:flex;gap:4px;position:relative}
 #cbox .pickrow input{flex:1;min-width:0;width:auto}
 .pickrow button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
-.picklist{max-height:220px;overflow:auto;background:#0b0e11;border:1px solid var(--line);border-radius:6px;margin-top:4px}
-.picklist div{padding:5px 8px;cursor:pointer;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pfilt{display:flex;gap:4px}
+.pfilt select{flex:1;min-width:0;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:5px;padding:4px 5px;font-size:11px}
+.picklist{position:fixed;z-index:40;max-height:min(320px,44vh);overflow:auto;background:#0b0e11;border:1px solid var(--acc);border-radius:6px;box-shadow:0 10px 24px rgba(0,0,0,.6)}
+.picklist div{padding:5px 8px;cursor:pointer;font-size:12px;display:flex;gap:5px;align-items:flex-start}
+.picklist .pfbody{flex:1;min-width:0}
 .picklist div:hover{background:#2a2f37}
 .picklist .more{color:var(--dim);cursor:default}
+.picklist div.fav{color:#ffd76a}
+.picklist .favmark{flex:0 0 auto;color:#ffd76a;line-height:1.5}
 #stats{color:var(--dim);font-size:12px}
 #tree{overflow:auto;flex:1;padding:6px 8px 20px;font-size:13px}
 #tree details{margin-left:12px}
-#tree summary{cursor:pointer;color:var(--dim);padding:2px 0}
+#tree summary{cursor:pointer;color:var(--dim);padding:2px 0;display:flex;gap:6px;align-items:baseline;list-style:none}
+#tree summary::-webkit-details-marker{display:none}
+#tree summary::before{content:"▸";flex:0 0 auto;font-size:10px;color:var(--dim);transition:transform .1s}
+#tree details[open]>summary::before{content:"▾";color:var(--acc)}
+#tree summary:hover::before{color:var(--acc)}
+#tree summary .cnt{margin-left:auto;font-size:10px;color:#5d6572}
 #tree summary:hover{color:var(--txt)}
-#tree .f{display:block;width:100%;text-align:left;background:none;border:0;color:var(--txt);padding:3px 4px;border-radius:4px;cursor:pointer;position:relative}
-#tree .f .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
-#tree .f .tags{display:flex;justify-content:flex-end;gap:3px;flex-wrap:wrap;margin-top:1px}
+#tree .f{display:flex;align-items:flex-start;gap:6px;width:100%;text-align:left;background:none;border:0;color:var(--txt);padding:3px 4px;border-radius:4px;cursor:pointer;position:relative}
+#tree .f .fbody{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
+#tree .f .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tree .f .tags{display:flex;gap:3px;flex-wrap:wrap}
 #tree .f:hover{background:#2a2f37}
-#tree .iq{position:absolute;right:4px;top:3px;display:none;align-items:center;gap:2px;background:#111418;border:1px solid var(--line);border-radius:10px;padding:0 2px}
-#tree .f:hover .iq,#tree .iq.has{display:flex}
+#tree .iq{flex:0 0 auto;align-self:center;display:none;align-items:center;gap:2px;background:#111418;border:1px solid var(--line);border-radius:10px;padding:0 2px}
+body[data-tab="models"] #tree .f:hover .iq,body[data-tab="models"] #tree .iq.has{display:flex}
 #tree .iq .ib{color:var(--dim);cursor:pointer;font-size:13px;line-height:1.1;padding:0 4px;border-radius:8px;user-select:none}
 #tree .iq .ib:hover{color:var(--acc);background:#1d2430}
 #tree .iq .ic{color:#8fd18f;font-size:11px;min-width:14px;text-align:center;font-variant-numeric:tabular-nums}
 #tree .iq .ic.zero{color:#5d6572}
-#tree .f:has(.iq) .nm{padding-right:88px}
-#tree .f:has(.del) .iq{right:44px}
-#tree .f:has(.del) .nm{padding-right:130px}
-body.tabdungeon #tree .iq{display:none!important}
-body.tabdungeon #tree .edit{display:none}
+body:not([data-tab="tiles"]) #tree .edit,body:not([data-tab="tiles"]) #tree .del{display:none}
 #tree .f.sel{background:#2f3d4d;color:var(--acc)}
 #tree .s{color:var(--dim);font-size:11px;margin-left:6px}
 #right{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -125,7 +142,6 @@ body.tabdungeon #tree .edit{display:none}
 #preview img{max-width:95%;max-height:95%}
 #load{position:absolute;top:10px;left:12px;color:var(--acc);font-size:12px;display:none}
 .f .inv{position:absolute;right:6px;top:4px;color:#8fd18f;font-size:11px;white-space:nowrap}
-#tree .f:has(.inv) .nm{padding-right:44px}
 #invonly,#invonly2{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
 #invonly.on,#invonly2.on{color:#0b0e11;background:#8fd18f;border-color:#8fd18f}
 #tileFilters[hidden],#modelFilters[hidden],#dungeonControls[hidden]{display:none!important}
@@ -203,7 +219,7 @@ body.noright #needsHead{display:flex}
 #needs .nr.on .nm2{color:#9cff8f}
 </style>
 </head>
-<body>
+<body data-tab="tiles">
 <div id="left">
   <div id="tabs">
     <button id="tab-tiles" class="on">Tile editor</button>
@@ -218,9 +234,11 @@ body.noright #needsHead{display:flex}
     <button id="cnew" title="compose base + floor + optional wall">＋ Custom tile</button>
     <div id="typeseg">
       <button data-type="all" class="on">All</button>
+      <button data-type="base" title="bases">Base</button>
       <button data-type="floor" title="floors">Floors</button>
       <button data-type="wall" title="walls">Walls</button>
       <button data-type="clip" title="clips">Clips</button>
+      <button data-type="custom" title="your custom tiles">Custom</button>
     </div>
     <select id="olsel" title="connector filter">
       <option value="all">Any connector</option>
@@ -270,27 +288,16 @@ body.noright #needsHead{display:flex}
 </div>
 <div id="cmodal"><div id="cbox">
 <h3 id="cmodaltitle">New custom tile</h3>
-<div id="cprev" title="stacked preview: base + floor + extra"></div>
-<div id="cfilt" title="limit dropdown options">
-      <select id="ccon"><option value="all">Any lock</option></select>
-      <select id="cfx"><option value="all">Any X</option></select>
-      <select id="cfy"><option value="all">Any Y</option></select>
-    </div>
-<label>Name <input id="cname" placeholder="e.g. 2x2 guard room" autocomplete="off"></label>
-<label>Base — required
-      <div class="pickrow"><input id="cbase" placeholder="pick a base…" autocomplete="off"><button type="button" data-pick="cbase" title="browse options">▾</button></div>
-      <div class="picklist" id="lb-base" hidden></div>
-    </label>
-    <label>Floor top (no base), same footprint — required
-      <div class="pickrow"><input id="cfloor" placeholder="pick a floor…" autocomplete="off"><button type="button" data-pick="cfloor" title="browse options">▾</button></div>
-      <div class="picklist" id="lb-floor" hidden></div>
-    </label>
-    <label>Wall / corner / extra, same size — optional
-      <div class="pickrow"><input id="cextra" placeholder="pick a wall…" autocomplete="off"><button type="button" data-pick="cextra" title="browse options">▾</button></div>
-      <div class="picklist" id="lb-extra" hidden></div>
-    </label>
-<div id="cadj"></div>
-<div id="cmsg"></div>
+<div id="cmain">
+  <div id="cform">
+    <label>Name <input id="cname" placeholder="e.g. 2x2 guard room" autocomplete="off"></label>
+    <div id="cparts"></div>
+    <div id="cmsg"></div>
+  </div>
+  <div id="cside">
+    <div id="cprev" title="stacked preview: base + floor tops + extras"></div>
+  </div>
+</div>
 <div class="row"><button id="ccancel">Cancel</button><button id="csave">Save tile</button></div>
 </div></div>
 <script type="importmap">

@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { $, escA, showInfo } from './util.js';
-import { state, customs, byPath, dItem } from './state.js';
-import { dispLabel, nameHTML, wallLen } from './items.js';
+import { CONN, CONN_NAMES } from './config.js';
+import { state, customs, byPath, dItem, favs } from './state.js';
+import { dispLabel, fpOf, nameHTML } from './items.js';
 import { apiSaveCustom } from './api.js';
 import { assemble, getGeo, tickHooks } from './three-view.js';
 import { render } from './library.js';
@@ -14,39 +15,88 @@ tickHooks.push(() => { if (prevR && $("cmodal").classList.contains("open")){ pre
 
 $("cnew").onclick = () => openCustomEditor(null);
 
+// ---------------------------------------------------------------- rows model
+// A tile is a list of parts: one base, any number of floor tops, any number of
+// walls/corners/extras. Each row keeps its own pick, filters and offset.
+let rows = [];
+let uidSeq = 0;
+let editId = null;
+
+const ROLE_TITLE = {base: "Base", floor: "Floor top", extra: "Wall / corner / extra"};
+const ROLE_ADD = {floor: "+ floor top", extra: "+ wall / corner"};
+
+function newRow(role){
+  return {
+    uid: "r" + (++uidSeq),
+    role,
+    p: "", q: "",                     // picked path, text in the box
+    o: [0, 0, 0], ry: 0,
+    f: {con: "all", x: "all", y: "all"},
+  };
+}
+
+function rowByUid(uid){ return rows.find(r => r.uid === uid) || null; }
+
+function labelOfPath(p){
+  const it = p && byPath.get(p);
+  return it ? dispLabel(it) + (it._fp ? " · " + it._fp.join("×") : "") : "";
+}
+
+function roleOfPart(row){
+  if (row.role === "base") return "base";
+  if (row.role === "floor") return "floor";
+  const pl = (row.p || "").toLowerCase();
+  return pl.includes("wall") ? "wall" : pl.includes("corner") ? "corner" : pl.includes("door") ? "door" : "extra";
+}
+
+function rowTitle(row){
+  if (row.role === "base") return "Base";
+  const same = rows.filter(r => r.role === row.role);
+  const n = same.indexOf(row) + 1;
+  const extraRole = row.p ? roleOfPart(row) : "";
+  const suffix = row.role === "extra" && extraRole && extraRole !== "extra" ? " · " + extraRole : "";
+  return `${ROLE_TITLE[row.role]} ${n}${suffix}`;
+}
+
+export function builderRows(){
+  return rows.map(r => ({uid: r.uid, role: r.role, p: r.p, q: r.q, o: [...r.o], ry: r.ry, f: {...r.f}}));
+}
+
 export function openCustomEditor(c){
   editId = c ? c.id : null;
   $("cmodaltitle").textContent = c ? "Edit custom tile" : "New custom tile";
-  const set = (id, p) => {
-    const it = p && byPath.get(p);
-    $(id).value = it ? dispLabel(it) + (it._fp ? " · " + it._fp.join("×") : "") : "";
-    if (it){ $(id).dataset.p = p; $(id).title = p; }
-    else { delete $(id).dataset.p; $(id).title = ""; }
-  };
   $("cname").value = c ? c.name : "";
-  set("cbase", c && c.parts[0] && c.parts[0].p);
-  set("cfloor", c && c.parts[1] && c.parts[1].p);
-  set("cextra", c && c.parts[2] && c.parts[2].p);
+  rows = [];
+  uidSeq = 0;
+  if (c && Array.isArray(c.parts)){
+    for (const part of c.parts){
+      const role = part.role === "base" ? "base" : part.role === "floor" ? "floor" : "extra";
+      const row = newRow(role);
+      row.p = part.p;
+      row.q = labelOfPath(part.p) || part.p;
+      row.o = Array.isArray(part.o) ? [...part.o] : [0, 0, 0];
+      row.ry = part.ry || 0;
+      rows.push(row);
+    }
+  }
+  for (const role of ["base", "floor", "extra"])
+    if (!rows.some(r => r.role === role)) rows.push(newRow(role));
+  rows.sort((a, b) => ["base", "floor", "extra"].indexOf(a.role) - ["base", "floor", "extra"].indexOf(b.role));
+
   $("cmsg").className = ""; $("cmsg").textContent = "";
-  lastListKey = "§"; lastBaseKey = "§";
-  Object.keys(adj).forEach(k => { adj[k] = {o: [0, 0, 0], ry: 0}; adjFor[k] = ""; });
-  if (c) c.parts.forEach((r, i) => {
-    const k = ["base", "floor", "extra"][i];
-    if (r.o) adj[k].o = [...r.o];
-    if (r.ry) adj[k].ry = r.ry;
-    adjFor[k] = r.p;
-  });
   $("cmodal").classList.add("open");
-  fillLists(true); hideLBs(); hoverPick = null; updatePreview.fit = null; refreshAdj(); initPreview(); updatePreview();
+  renderParts();
+  hoverPick = null;
+  updatePreview.framed = false;
+  initPreview();
+  updatePreview();
+  hist = []; hpos = -1; builderPush();
   $("cname").focus();
 }
 
 $("ccancel").onclick = () => { editId = null; $("cmodal").classList.remove("open"); };
 
 $("cmodal").addEventListener("click", e => { if (e.target.id === "cmodal") $("cmodal").classList.remove("open"); });
-
-function fpEq(a, b){ if (!a || !b) return false;
-  const s = x => [...x].sort((m, n) => m - n).join("x"); return s(a) === s(b); }
 
 function resolveItem(q){
   q = (q || "").trim();
@@ -116,89 +166,282 @@ export async function exportSTL(parts, id){
   if (!r.ok) throw new Error("stl upload failed (" + r.status + ")");
 }
 
-function resolveInput(id){
-  const el = $(id);
-  if (el.dataset.p && byPath.has(el.dataset.p)) return {it: byPath.get(el.dataset.p), hits: 1};
-  return resolveItem(el.value);
+// ------------------------------------------------------------ row rendering
+function conSelect(row){
+  return `<select data-f="con" data-row="${row.uid}">` +
+    `<option value="all"${row.f.con === "all" ? " selected" : ""}>Any lock</option>` +
+    CONN.map(t => `<option value="${escA(t)}"${row.f.con === t ? " selected" : ""}>${escA(CONN_NAMES[t] || t)}</option>`).join("") +
+    `</select>`;
 }
 
-let editId = null;
+const DIMS = {all: [0]};
+function dimVals(){
+  if (DIMS.all.length > 1) return DIMS.all;
+  const set = new Set();
+  for (const i of state.items) if (i._fp) i._fp.forEach(v => set.add(v));
+  DIMS.all = [...set].sort((a, b) => a - b);
+  return DIMS.all;
+}
 
-let lastListKey = "§", lastBaseKey = "§";
+function dimSelect(row, axis){
+  const cur = row.f[axis];
+  return `<select data-f="${axis}" data-row="${row.uid}"><option value="all">Any ${axis.toUpperCase()}</option>` +
+    dimVals().map(v => `<option value="${v}"${cur === String(v) ? " selected" : ""}>${v}″</option>`).join("") +
+    `</select>`;
+}
 
-const listOpts = {cbase: [], cfloor: [], cextra: []};
+function rowHTML(row){
+  const it = row.p && byPath.get(row.p);
+  const adjHtml = !row.p ? "" :
+    `<div class="cadjline">` +
+      [["X", 0], ["Y", 1], ["Z", 2]].map(([ax, k]) =>
+        `<label>${ax}<input type="number" step="0.5" data-a="${k}" data-row="${row.uid}" value="${row.o[k]}"></label>`).join("") +
+      `<label>R<select data-a="ry" data-row="${row.uid}">` +
+        [0, 90, 180, 270].map(v => `<option value="${v}"${row.ry === v ? " selected" : ""}>${v}</option>`).join("") +
+      `</select></label></div>`;
+  return `<div class="crow" data-row="${row.uid}">` +
+    `<div class="crowhead"><span class="clabel">${escA(rowTitle(row))}</span>` +
+      (row.role === "base" ? "" : `<span class="crm" data-rm="${row.uid}" title="remove this part">×</span>`) +
+    `</div>` +
+    `<div class="pfilt">${conSelect(row)}${dimSelect(row, "x")}${dimSelect(row, "y")}</div>` +
+    `<div class="pickrow">` +
+      `<input class="cpick" data-row="${row.uid}" placeholder="pick a part…" autocomplete="off" ` +
+        `value="${escA(row.q || labelOfPath(row.p))}" title="${escA(row.p)}">` +
+      `<button type="button" data-pick="${row.uid}" title="browse options">▾</button>` +
+    `</div>` +
+    `<div class="picklist" data-lb="${row.uid}" hidden></div>` +
+    adjHtml +
+  `</div>`;
+}
 
-const LB = {cbase: "lb-base", cfloor: "lb-floor", cextra: "lb-extra"};
-
-export function fillLists(all){
-  const mfx = $("cfx").value, mfy = $("cfy").value, mcon = $("ccon").value;
-  const pokon = i => mcon === "all" || i.t.includes(mcon);
-  const pokfp = i => {
-    if (mfx === "all" && mfy === "all") return true;
-    if (!i._fp) return false;
-    const a = i._fp[0], b = i._fp[1], x = +mfx, y = +mfy;
-    if (mfx !== "all" && mfy !== "all"){
-      if (mfx === mfy) return a === x && b === x;
-      return (a === x && b === y) || (a === y && b === x);
-    }
-    const v = mfx !== "all" ? x : y;
-    return a === v || b === v;
+function renderParts(){
+  const sec = (role, title) => {
+    const list = rows.filter(r => r.role === role);
+    const add = ROLE_ADD[role] ? `<button type="button" class="cadd" data-add="${role}">${ROLE_ADD[role]}</button>` : "";
+    return `<div class="csec"><div class="csechead"><span>${title}</span>${add}</div>` +
+      list.map(rowHTML).join("") + `</div>`;
   };
-  const pool = state.items.filter(i => i.r === "tiles");
-  const isBase = i => /(^|\/)bases\//.test(i.p.toLowerCase());
-  const noBase = p => !p.includes("/floors/") && !p.includes("wall_on_tile") && !p.includes("wall,floor");
-  const baseKey = [mfx, mfy, mcon].join("|");
-  if (all || baseKey !== lastBaseKey){ lastBaseKey = baseKey; listOpts.cbase = pool.filter(i => i._fp && i.p.split("/")[0] === "bases" && pokon(i) && pokfp(i)); }
-  const b = resolveInput("cbase").it;
-  const bfp = b && b._fp, key = [bfp ? bfp.join("x") : "", mfx, mfy, mcon].join("|");
-  if (key !== lastListKey){
-    lastListKey = key;
-    listOpts.cfloor = pool.filter(i => {
-      const p = i.p.toLowerCase();
-      return p.includes("floor") && noBase(p) && !isBase(i) && pokon(i) && pokfp(i) && (!bfp || fpEq(i._fp, bfp));
-    });
-    listOpts.cextra = pool.filter(i => {
-      const p = i.p.toLowerCase();
-      if (isBase(i) || p.includes("floor")) return false;
-      if (!pokon(i) || !pokfp(i)) return false;
-      if (!bfp) return true;
-      if (i._fp){
-        if (fpEq(i._fp, bfp)) return true;
-        return bfp.includes(Math.max(...i._fp));
-      }
-      const L = wallLen(i.n);
-      if (L === null) return true;
-      return L === bfp[0] || L === bfp[1];
-    });
-  }
-  ["cbase", "cfloor", "cextra"].forEach(id => { if (!$(LB[id]).hidden) renderLB(id); });
+  $("cparts").innerHTML =
+    sec("base", "Base") + sec("floor", "Floor tops") + sec("extra", "Walls / corners / extras");
+  bindParts();
 }
 
-export function renderLB(id){
-  const q = $(id).value.trim();
-  const all = listOpts[id];
-  hoverPick = null;
-  const hits = (q && !resolveItem(q).it) ? all.filter(i => i.n.toLowerCase().includes(q.toLowerCase()) || i.p.toLowerCase().includes(q.toLowerCase())) : all;
-  const cap = hits.slice(0, 200);
-  const box = $(LB[id]);
-  box.innerHTML = cap.map(i => `<div data-p="${escA(i.p)}" title="${escA(i.p)}">${nameHTML(i)}</div>`).join("") +
-    (hits.length > 200 ? `<div class="more">…${(hits.length - 200).toLocaleString()} more — keep typing</div>` : (hits.length ? "" : `<div class="more">no match</div>`));
-  box.hidden = false;
-  box.querySelectorAll("div[data-p]").forEach(d => {
-    d.onclick = () => {
-      const it = byPath.get(d.dataset.p);
-      $(id).value = it ? dispLabel(it) + (it._fp ? " · " + it._fp.join("×") : "") : d.dataset.p;
-      $(id).dataset.p = d.dataset.p;
-      $(id).title = d.dataset.p;
-      box.hidden = true; hoverPick = null;
-      fillLists(false); refreshAdj(); readBuilder(); prevDeb();
+function bindParts(){
+  const el = $("cparts");
+  el.querySelectorAll(".cpick").forEach(inp => {
+    const row = rowByUid(inp.dataset.row);
+    if (!row) return;
+    inp.oninput = () => {
+      row.q = inp.value;
+      row.p = byPath.has(inp.value.trim()) ? inp.value.trim() : "";
+      delete inp.dataset.p;
+      renderLB(row.uid);
+      readBuilder();
+      prevDeb();
     };
-    d.onmouseenter = () => { hoverPick = {slot: id.replace(/^c/, ""), p: d.dataset.p}; updatePreview(); };
-    d.onmouseleave = () => { if (hoverPick && hoverPick.p === d.dataset.p){ hoverPick = null; updatePreview(); } };
+    inp.onfocus = () => { if (!row.p) renderLB(row.uid); };
+  });
+  el.querySelectorAll("[data-pick]").forEach(b => b.onclick = e => {
+    e.preventDefault();
+    const lb = el.querySelector(`.picklist[data-lb="${b.dataset.pick}"]`);
+    if (!lb) return;
+    if (lb.hidden) renderLB(b.dataset.pick); else lb.hidden = true;
+  });
+  el.querySelectorAll("[data-rm]").forEach(x => x.onclick = e => {
+    e.preventDefault();
+    removeRow(x.dataset.rm);
+  });
+  el.querySelectorAll("[data-add]").forEach(b => b.onclick = e => {
+    e.preventDefault();
+    addRow(b.dataset.add);
+  });
+  el.querySelectorAll(".pfilt select").forEach(sel => sel.onchange = () => {
+    const row = rowByUid(sel.dataset.row);
+    if (!row) return;
+    row.f[sel.dataset.f] = sel.value;
+    renderLB(row.uid);
+  });
+  el.querySelectorAll("[data-a]").forEach(inp => inp.onchange = () => {
+    const row = rowByUid(inp.dataset.row);
+    if (!row) return;
+    if (inp.dataset.a === "ry") row.ry = +inp.value || 0;
+    else row.o[+inp.dataset.a] = parseFloat(inp.value) || 0;
+    builderPush();
+    updatePreview();
   });
 }
 
-function hideLBs(){ ["lb-base", "lb-floor", "lb-extra"].forEach(l => $(l).hidden = true); }
+export function addRow(role){
+  if (role === "base" && rows.some(r => r.role === "base")) return null;
+  const row = newRow(role === "base" ? "base" : role);
+  rows.push(row);
+  if (role !== "base"){
+    const order = {base: 0, floor: 1, extra: 2};
+    rows.sort((a, b) => order[a.role] - order[b.role]);
+  }
+  renderParts();
+  builderPush();
+  updatePreview();
+  return row.uid;
+}
+
+export function removeRow(uid){
+  const row = rowByUid(uid);
+  if (!row || row.role === "base") return false;   // base is a single, permanent slot
+  const same = rows.filter(r => r.role === row.role);
+  if (same.length <= 1){                            // keep one empty row of each kind
+    row.p = ""; row.q = ""; row.o = [0, 0, 0]; row.ry = 0;
+    renderParts();
+  } else {
+    rows = rows.filter(r => r.uid !== uid);
+    renderParts();
+  }
+  builderPush();
+  updatePreview();
+  return true;
+}
+
+// ---------------------------------------------------------------- pick lists
+const optCache = new Map();
+
+function optsFor(row){
+  const key = [row.role, row.f.con, row.f.x, row.f.y].join("|");
+  const hit = optCache.get(key);
+  if (hit) return hit;
+  const pool = state.items.filter(i => i.r === "tiles");
+  const isBase = i => /(^|\/)bases\//.test(i.p.toLowerCase());
+  const noBase = p => !p.includes("/floors/") && !p.includes("wall_on_tile") && !p.includes("wall,floor");
+  const out = pool.filter(i => {
+    const p = i.p.toLowerCase();
+    if (row.role === "base"){
+      if (!(i._fp && i.p.split("/")[0] === "bases")) return false;
+    } else if (row.role === "floor"){
+      if (!(p.includes("floor") && noBase(p) && !isBase(i))) return false;
+    } else {
+      if (isBase(i) || p.includes("floor")) return false;
+    }
+    if (row.f.con !== "all" && !(i.t || []).includes(row.f.con)) return false;
+    const fx = row.f.x, fy = row.f.y;
+    if (fx !== "all" || fy !== "all"){
+      if (!i._fp) return false;
+      const [a, b] = i._fp;
+      if (fx !== "all" && fy !== "all"){
+        const x = +fx, y = +fy;
+        if (x === y) return a === x && b === x;
+        return (a === x && b === y) || (a === y && b === x);
+      }
+      const v = fx !== "all" ? +fx : +fy;
+      return a === v || b === v;
+    }
+    return true;
+  });
+  optCache.set(key, out);
+  return out;
+}
+
+export function renderLB(uid){
+  const row = rowByUid(uid);
+  const box = $("cparts") && $("cparts").querySelector(`.picklist[data-lb="${uid}"]`);
+  if (!row || !box) return;
+  const opts = optsFor(row);
+  const q = (row.q || "").trim().toLowerCase();
+  const picked = row.p && row.q === labelOfPath(row.p);
+  const hits = (q && !picked)
+    ? opts.filter(i => i.n.toLowerCase().includes(q) || i.p.toLowerCase().includes(q))
+    : opts;
+  // favorites float to the top so the parts you reuse are always first
+  const sorted = [...hits].sort((a, b) => (favs.has(a.p) ? 0 : 1) - (favs.has(b.p) ? 0 : 1));
+  const cap = sorted.slice(0, 200);
+  box.innerHTML = cap.map(i =>
+      `<div data-p="${escA(i.p)}" title="${escA(i.p)}"${favs.has(i.p) ? ' class="fav"' : ""}>` +
+      `${favs.has(i.p) ? '<span class="favmark">★</span>' : ""}<span class="pfbody">${nameHTML(i)}</span></div>`).join("") +
+    (sorted.length > 200 ? `<div class="more">…${(sorted.length - 200).toLocaleString()} more — keep typing</div>`
+      : (sorted.length ? "" : `<div class="more">no match</div>`));
+  $("cparts").querySelectorAll(".picklist").forEach(l => { if (l !== box) l.hidden = true; });
+  // anchor the floating list to its input (the form scrolls, the list does not)
+  const anchor = $("cparts").querySelector(`.cpick[data-row="${uid}"]`);
+  if (anchor){
+    const r = anchor.getBoundingClientRect();
+    box.style.left = Math.max(8, Math.round(r.left)) + "px";
+    box.style.width = Math.max(280, Math.round(r.width)) + "px";
+    const below = Math.round(r.bottom + 3);
+    box.style.top = below + "px";
+    box.style.maxHeight = Math.max(140, Math.min(340, Math.round(window.innerHeight - below - 12))) + "px";
+  }
+  box.hidden = false;
+  box.querySelectorAll("div[data-p]").forEach(d => {
+    d.onclick = () => pickRow(uid, d.dataset.p);
+    d.onmouseenter = () => hoverPart(uid, d.dataset.p);
+    d.onmouseleave = () => hoverPart(uid, null);
+  });
+}
+
+// Hover preview (also used by the tests).
+export function hoverPart(uid, p){
+  hoverPick = p ? {uid, p} : null;
+  updatePreview();
+}
+
+export function previewPartCount(){
+  return currentParts().length;
+}
+
+// Choosing a part (also used by the tests).
+export function pickRow(uid, p){
+  const row = rowByUid(uid);
+  if (!row) return false;
+  row.p = p;
+  row.q = labelOfPath(p) || p;
+  row.o = [0, 0, 0];
+  row.ry = 0;
+  const box = $("cparts").querySelector(`.picklist[data-lb="${uid}"]`);
+  if (box) box.hidden = true;
+  hoverPick = null;
+  renderParts();
+  readBuilder();
+  prevDeb();
+  updatePreview();
+  builderPush();
+  return true;
+}
+
+function hideLists(){
+  const parts = $("cparts");
+  if (parts) parts.querySelectorAll(".picklist").forEach(l => { l.hidden = true; });
+}
+
+document.addEventListener("click", e => {
+  if (!e.target.closest("#cparts, .picklist")) hideLists();
+});
+// a floating list cannot follow a scroll, so close it when the form moves
+document.addEventListener("scroll", e => {
+  if (e.target && e.target.id === "cform") hideLists();
+}, true);
+
+// ------------------------------------------------------------------ reading
+export function readBuilder(){
+  const msg = $("cmsg"), name = $("cname").value.trim();
+  const bad = t => { msg.className = "bad"; msg.textContent = t; return null; };
+  const typed = rows.filter(r => (r.q || "").trim() && !r.p);
+  if (typed.length){
+    const r = typed[0];
+    const hits = resolveItem(r.q).hits;
+    return bad(`${rowTitle(r)}: ${hits ? hits + " matches — be more specific." : "no match, pick from the list."}`);
+  }
+  const chosen = rows.filter(r => r.p);
+  if (!chosen.length) return bad("pick at least one part.");
+
+  const parts = chosen.map(r => ({p: r.p, role: roleOfPart(r), o: [...r.o], ry: r.ry, uid: r.uid}));
+  const fpHit = chosen.map(r => byPath.get(r.p)).find(it => it && it._fp);
+  const first = byPath.get(chosen[0].p);
+  const fp = (fpHit && fpHit._fp) || (first && fpOf(first.n)) || [2, 2];
+  msg.className = "";
+  msg.textContent = "";
+  return {name, parts, fp: [...fp]};
+}
+
+// ------------------------------------------------------------------ preview
+let prevRO = null;
 
 function initPreview(){
   const el = $("cprev");
@@ -219,37 +462,36 @@ function initPreview(){
     cv.addEventListener("pointermove", prevMove, true);
     cv.addEventListener("pointerup", prevUp, true);
     cv.addEventListener("pointercancel", prevUp, true);
+    // the preview fills the modal, so its height is no longer fixed: track the
+    // real box instead of assuming 260px (that squashed the model)
+    prevRO = new ResizeObserver(resizePreview);
+    prevRO.observe(el);
   }
-  const r = el.getBoundingClientRect();
-  if (r.width > 10){ prevR.setSize(r.width, 260); prevC.aspect = r.width / 260; prevC.updateProjectionMatrix(); }
+  resizePreview();
 }
 
-const adj = {base: {o: [0, 0, 0], ry: 0}, floor: {o: [0, 0, 0], ry: 0}, extra: {o: [0, 0, 0], ry: 0}};
+function resizePreview(){
+  const el = $("cprev");
+  if (!prevR || !prevC || !el) return;
+  const r = el.getBoundingClientRect();
+  const w = Math.max(1, Math.round(r.width));
+  const h = Math.max(1, Math.round(r.height));
+  if (w < 10 || h < 10) return;
+  prevR.setSize(w, h);
+  prevC.aspect = w / h;
+  prevC.updateProjectionMatrix();
+}
 
-const adjFor = {base: "", floor: "", extra: ""};
-
-function refreshAdj(){
-  const slots = [["base", "cbase", "Base"], ["floor", "cfloor", "Floor"], ["extra", "cextra", "Extra"]];
-  let html = "";
-  slots.forEach(([slot, id, label]) => {
-    const r = resolveInput(id);
-    const key = r.it ? r.it.p : "";
-    if (key !== adjFor[slot]){ adjFor[slot] = key; adj[slot] = {o: [0, 0, 0], ry: 0}; }
-    if (!r.it) return;
-    const a = adj[slot], nm = dispLabel(r.it);
-    html += `<div class="arow"><span>${label} · ${nm}</span>` +
-      [["X", 0], ["Y", 1], ["Z", 2]].map(([ax, k]) => `<label>${ax}<input type="number" step="0.5" data-slot="${slot}" data-k="${k}" value="${a.o[k]}"></label>`).join("") +
-      `<label>R<select data-slot="${slot}">${[0, 90, 180, 270].map(v => `<option${v === a.ry ? " selected" : ""}>${v}</option>`).join("")}</select></label></div>`;
-  });
-  const el = $("cadj");
-  el.innerHTML = html;
-  el.querySelectorAll("input").forEach(inp => inp.onchange = () => {
-    adj[inp.dataset.slot].o[+inp.dataset.k] = parseFloat(inp.value) || 0;
-    updatePreview();
-  });
-  el.querySelectorAll("select").forEach(sel => sel.onchange = () => {
-    adj[sel.dataset.slot].ry = +sel.value || 0;
-    updatePreview();
+function currentParts(){
+  return rows.filter(r => r.p || (hoverPick && hoverPick.uid === r.uid)).map(r => {
+    const hovered = hoverPick && hoverPick.uid === r.uid;
+    return {
+      p: hovered ? hoverPick.p : r.p,
+      role: roleOfPart(r),
+      o: hovered ? [0, 0, 0] : [...r.o],
+      ry: hovered ? 0 : r.ry,
+      uid: r.uid,
+    };
   });
 }
 
@@ -258,11 +500,7 @@ function prevDeb(){ clearTimeout(prevTimer); prevTimer = setTimeout(updatePrevie
 async function updatePreview(){
   if (!$("cmodal").classList.contains("open") || !prevR) return;
   const seq = (updatePreview.n = (updatePreview.n || 0) + 1);
-  const picks = [["base", "cbase"], ["floor", "cfloor"], ["extra", "cextra"]].map(([slot, id]) => {
-    if (hoverPick && hoverPick.slot === slot) return {p: hoverPick.p, role: slot, o: [0, 0, 0], ry: 0};
-    const r = resolveInput(id);
-    return r.it ? {p: r.it.p, role: slot, o: [...adj[slot].o], ry: adj[slot].ry} : null;
-  }).filter(Boolean);
+  const picks = currentParts();
   if (!picks.length){
     if (prevGroup){ prevS.remove(prevGroup); prevGroup = null; }
     prevR.render(prevS, prevC); return;
@@ -275,9 +513,10 @@ async function updatePreview(){
   if (seq !== updatePreview.n || !$("cmodal").classList.contains("open")) return;
   if (prevGroup) prevS.remove(prevGroup);
   prevGroup = asm.group; prevS.add(prevGroup);
-  const fkey = picks.map(r => r.p + "|" + (r.ry || 0)).join(";");
-  if (fkey !== updatePreview.fit){
-    updatePreview.fit = fkey;
+  if (!updatePreview.framed){
+    // frame the very first assembly only: picking or hovering later keeps the
+    // camera exactly where the user put it
+    updatePreview.framed = true;
     const m = Math.max(asm.size.x, asm.size.y, asm.size.z);
     prevC.position.set(m * 0.9, m * 0.8, m * 1.2);
     prevCtl.target.set(0, 0, 0); prevCtl.update();
@@ -285,6 +524,7 @@ async function updatePreview(){
   prevR.render(prevS, prevC);
 }
 
+// ----------------------------------------------------------------- dragging
 let dragMesh = null, dragMode = "xz";
 
 const dragPlane = new THREE.Plane();
@@ -331,16 +571,23 @@ function prevMove(e){
   dragRay.setFromCamera(dragPtr, prevC);
   const p = new THREE.Vector3();
   if (!dragRay.ray.intersectPlane(dragPlane, p)) return;
-  if (dragMode === "y") dragMesh.position.y = p.y - dragOff.y;
-  else { dragMesh.position.x = p.x - dragOff.x; dragMesh.position.z = p.z - dragOff.z; }
-  const u = dragMesh.userData, slot = u.slot;
-  if (slot && adj[slot] && u.auto){
-    const q = v => Math.round(v * 10) / 10;
-    adj[slot].o = [q(dragMesh.position.x - u.auto.x), q(dragMesh.position.y - u.auto.yb), q(dragMesh.position.z - u.auto.z)];
-    dragMesh.position.set(u.auto.x + adj[slot].o[0], u.auto.yb + adj[slot].o[1], u.auto.z + adj[slot].o[2]);
+  // coarse steps by default so parts land on clean edges (Ctrl = fine 0.1 mm)
+  const step = (e.ctrlKey || e.metaKey) ? 0.1 : 0.5;
+  const snap = v => Math.round(v / step) * step;
+  if (dragMode === "y") dragMesh.position.y = snap(p.y - dragOff.y);
+  else {
+    dragMesh.position.x = snap(p.x - dragOff.x);
+    dragMesh.position.z = snap(p.z - dragOff.z);
+  }
+  const u = dragMesh.userData;
+  const row = u.uid && rowByUid(u.uid);
+  if (row && u.auto){
+    row.o = [snap(dragMesh.position.x - u.auto.x), snap(dragMesh.position.y - u.auto.yb),
+             snap(dragMesh.position.z - u.auto.z)];
+    dragMesh.position.set(u.auto.x + row.o[0], u.auto.yb + row.o[1], u.auto.z + row.o[2]);
     for (let k = 0; k < 3; k++){
-      const inp = document.querySelector(`#cadj input[data-slot="${slot}"][data-k="${k}"]`);
-      if (inp) inp.value = (+adj[slot].o[k]).toFixed(1);
+      const inp = document.querySelector(`#cparts input[data-a="${k}"][data-row="${row.uid}"]`);
+      if (inp) inp.value = (+row.o[k]).toFixed(1);
     }
   }
 }
@@ -350,80 +597,74 @@ function prevUp(){
   dragMesh = null;
   prevCtl.enabled = true;
   if (prevR) prevR.domElement.style.cursor = "";
+  builderPush();          // dragging a part is an undoable step too
 }
 
-export function readBuilder(){
-  const rB = resolveInput("cbase"), rF = resolveInput("cfloor"), rX = resolveInput("cextra");
-  const base = rB.it, floor = rF.it, extra = ($("cextra").value.trim() || $("cextra").dataset.p) ? rX.it : null;
-  const msg = $("cmsg");
-  const name = $("cname").value.trim();
-  const bad = t => { msg.className = "bad"; msg.textContent = t; return null; };
-  const nohit = (r, what) => r.hits ? `${what}: ${r.hits} matches — be more specific.` : `${what}: no match, pick from the list.`;
-  if (!name) return bad("name it first.");
-  if (!base) return bad(nohit(rB, "base"));
-  if (!floor) return bad(nohit(rF, "floor"));
-  if ($("cextra").value.trim() && !extra) return bad(nohit(rX, "extra"));
-  if (base.p.split("/")[0] !== "bases") return bad("base must come from the bases/ group.");
-  if (!floor.p.toLowerCase().includes("floor")) return bad("floor must be a floor piece.");
-  if (!base._fp) return bad("base has no footprint in its name — pick another.");
-  if (!floor._fp) return bad("floor has no footprint in its name — pick another.");
-  if (!fpEq(base._fp, floor._fp)) return bad(`mismatch: base ${base._fp.join("×")} vs floor ${floor._fp.join("×")}.`);
-  const A = s => ({o: [...adj[s].o], ry: adj[s].ry});
-  const parts = [{p: base.p, role: "base", ...A("base")}, {p: floor.p, role: "floor", ...A("floor")}];
-  const conn = it => [...new Set((it.t || []).filter(t => t !== "unsupported"))].join("+") || "no tags";
-  let note = `base ${base._fp.join("×")} [${conn(base)}] + floor ${floor._fp.join("×")} [${conn(floor)}] ✓`;
-  if (extra){
-    if (extra._fp){
-      if (fpEq(base._fp, extra._fp)) note += ` + extra ${extra._fp.join("×")} ✓`;
-      else {
-        const L = Math.max(...extra._fp);
-        if (!base._fp.includes(L)) return bad(`extra ${extra._fp.join("×")} fits neither base side ${base._fp.join("×")}.`);
-        note += ` + extra length ${L} on ${base._fp.join("×")} base ✓`;
-      }
-    } else {
-      const L = wallLen(extra.n);
-      if (L === null) note += `\nnote: extra size unknown (${extra.n}) — saved anyway.`;
-      else if (L !== base._fp[0] && L !== base._fp[1]) return bad(`wall length ${L} fits neither base side ${base._fp.join("×")}.`);
-      else note += ` + wall length ${L} ✓`;
-    }
-    const pl = extra.p.toLowerCase();
-    const role = pl.includes("wall") ? "wall" : pl.includes("corner") ? "corner" : pl.includes("door") ? "door" : "extra";
-    parts.push({p: extra.p, role, o: [...adj.extra.o], ry: adj.extra.ry});
-  }
-  msg.className = "ok"; msg.textContent = note + "\nready to save.";
-  return {name, parts, fp: [...base._fp]};
+// ------------------------------------------------------------- undo / redo
+let hist = [], hpos = -1, histLock = false;
+
+function builderSnap(){
+  return {name: $("cname").value, rows: builderRows()};
 }
 
-["cbase", "cfloor", "cextra"].forEach(id => $(id).addEventListener("input", () => {
-  delete $(id).dataset.p; $(id).title = "";
-  if ($("cname").value.trim() || $("cbase").value || $("cfloor").value) readBuilder();
-  fillLists(false); refreshAdj(); renderLB(id); prevDeb();
-}));
-
-["ccon", "cfx", "cfy"].forEach(id => $(id).addEventListener("change", () => fillLists(false)));
-
-["cbase", "cfloor", "cextra"].forEach(id => {
-  $(id).addEventListener("focus", () => { if (!$(id).value) showLB(id); });
-});
-
-function showLB(id){
-  ["lb-base", "lb-floor", "lb-extra"].forEach(l => { if (l !== LB[id]) $(l).hidden = true; });
-  renderLB(id);
+export function builderPush(){
+  if (histLock) return;
+  const snap = builderSnap();
+  if (hpos >= 0 && JSON.stringify(hist[hpos]) === JSON.stringify(snap)) return;
+  hist = hist.slice(0, hpos + 1);
+  hist.push(snap);
+  if (hist.length > 80) hist.shift();
+  hpos = hist.length - 1;
 }
 
-document.querySelectorAll("[data-pick]").forEach(b => b.onclick = e => {
+function builderApply(s){
+  histLock = true;
+  $("cname").value = s.name || "";
+  rows = s.rows.map(r => ({...r, o: [...r.o], f: {...r.f}}));
+  histLock = false;
+  hoverPick = null;
+  renderParts();
+  readBuilder();
+  prevDeb();
+  updatePreview();
+}
+
+export function builderUndo(){
+  if (hpos <= 0) return false;
+  builderApply(hist[--hpos]);
+  return true;
+}
+
+export function builderRedo(){
+  if (hpos + 1 >= hist.length) return false;
+  builderApply(hist[++hpos]);
+  return true;
+}
+
+export function builderHistory(){ return {size: hist.length, pos: hpos}; }
+
+document.addEventListener("keydown", e => {
+  if (!$("cmodal").classList.contains("open")) return;
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = String(e.key).toLowerCase();
+  if (k !== "z" && k !== "y") return;
   e.preventDefault();
-  const id = b.dataset.pick, lb = $(LB[id]);
-  if (lb.hidden) showLB(id); else lb.hidden = true;
-});
+  e.stopImmediatePropagation();
+  if (k === "y" || e.shiftKey) builderRedo(); else builderUndo();
+}, true);
 
-document.addEventListener("click", e => {
-  if (!e.target.closest(".pickrow,.picklist,[data-pick],label")) hideLBs();
-});
-
+// -------------------------------------------------------------------- save
 $("csave").onclick = () => {
+  const name = $("cname").value.trim();
+  if (!name){
+    const m = $("cmsg");
+    m.className = "bad"; m.textContent = "give the tile a name before saving.";
+    $("cname").focus();
+    return;
+  }
   const c = readBuilder();
   if (!c) return;
+  c.name = name;
   if (editId){ c.id = editId; }
   apiSaveCustom(c).then(id => {
     c.id = id;
