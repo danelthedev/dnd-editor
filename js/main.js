@@ -36,8 +36,33 @@ document.addEventListener("keydown", e => {
   }
 });
 
+// Each tab keeps its own filters: switching tabs must not carry a search or a
+// size/connector filter over to the other editors.
+const FILTER_KEYS = ["q", "type", "ol", "ol2", "fx", "fy", "mfx", "mfy", "col", "favOnly", "invOnly"];
+const BLANK_FILTERS = {q: "", type: "all", ol: "all", ol2: "all", fx: "all", fy: "all",
+  mfx: "all", mfy: "all", col: "all", favOnly: false, invOnly: false};
+// every tab owns a full filter set from the start, so nothing leaks across
+const tabFilters = {tiles: {...BLANK_FILTERS}, models: {...BLANK_FILTERS}, dungeon: {...BLANK_FILTERS}};
+
+function syncFilterUI(){
+  $("favonly").classList.toggle("on", !!state.favOnly);
+  $("favonly2").classList.toggle("on", !!state.favOnly);
+  $("invonly").classList.toggle("on", !!state.invOnly);
+  $("invonly2").classList.toggle("on", !!state.invOnly);
+  document.querySelectorAll("#typeseg button").forEach(b =>
+    b.classList.toggle("on", b.dataset.type === state.type));
+  $("q").value = state.tab === "tiles" ? state.q : $("q").value;
+  $("brushQ").value = state.tab === "dungeon" ? state.q : $("brushQ").value;
+}
+
 function setTab(tab){
+  if (state.tab && state.tab !== tab){
+    tabFilters[state.tab] = {};
+    for (const k of FILTER_KEYS) tabFilters[state.tab][k] = state[k];
+  }
   state.tab = tab;
+  const saved = tabFilters[tab];
+  if (saved) for (const k of FILTER_KEYS) state[k] = saved[k];
   $("tab-tiles").classList.toggle("on", tab === "tiles");
   $("tab-models").classList.toggle("on", tab === "models");
   $("tab-dungeon").classList.toggle("on", tab === "dungeon");
@@ -48,8 +73,119 @@ function setTab(tab){
   if (tab === "dungeon") enterDungeon(); else exitDungeon();
   if (tab === "dungeon") $("brushQ").value = state.q;
   if (tab === "tiles") $("q").value = state.q;
+  syncFilterUI();
+  placeClipTab();
+  document.body.classList.toggle("tabdungeon", tab === "dungeon");
+  $("rzR").style.display = tab === "dungeon" ? "" : "none";
+  $("printBar").hidden = tab !== "dungeon";
+  $("rzB").hidden = tab !== "dungeon";
   render();
 }
+
+// ---------- resizable, collapsible sidebars ----------
+const LAYOUT = "dndedit:layout";
+let layout = {left: 340, right: 400, leftHidden: false, rightHidden: false, print: 190, printClosed: false};
+try { layout = Object.assign(layout, JSON.parse(localStorage.getItem(LAYOUT) || "{}")); } catch (e) {}
+// Keep the clips label pinned just left of the right panel (Blender's N-tab spot).
+function placeClipTab(){
+  const w = $("needsWin");
+  if (!w) return;
+  const r = w.getBoundingClientRect();
+  // the panel may be hidden at the moment we run (no layout loaded yet), so
+  // fall back to its remembered width instead of measuring 0
+  const width = r.width || (layout.rightHidden ? 34 : layout.right) || 400;
+  $("clipTog").style.right = Math.max(6, Math.round(width + 12)) + "px";
+}
+window.addEventListener("resize", placeClipTab);
+document.addEventListener("dnd:layout", placeClipTab);
+
+function applyLayout(){
+  // inline width would beat the collapsed-rail CSS, so only set it when open
+  $("left").style.width = layout.leftHidden ? "" : layout.left + "px";
+  $("needsWin").style.width = layout.rightHidden ? "" : layout.right + "px";
+  $("printBar").style.height = layout.print + "px";
+  $("printBar").classList.toggle("collapsed", !!layout.printClosed);
+  $("printTog").textContent = layout.printClosed ? "+" : "–";
+  document.body.classList.toggle("noleft", !!layout.leftHidden);
+  document.body.classList.toggle("noright", !!layout.rightHidden);
+  try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {}
+  placeClipTab();
+}
+function dragSplit(handle, side){
+  handle.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const box = $(side === "left" ? "left" : "needsWin").getBoundingClientRect();
+    const from = box.width;
+    const move = ev => {
+      const d = (side === "left" ? 1 : -1) * (ev.clientX - startX);
+      const w = Math.max(200, Math.min(760, from + d));
+      layout[side] = Math.round(w);
+      applyLayout();
+      if (side === "left"){ /* canvas resizes itself on next frame */ }
+    };
+    function up(){
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      render();
+    }
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+}
+dragSplit($("rzL"), "left");
+dragSplit($("rzR"), "right");
+
+$("rzB").addEventListener("pointerdown", e => {
+  e.preventDefault();
+  const startY = e.clientY;
+  const from = $("printBar").getBoundingClientRect().height;
+  const move = ev => {
+    const h = Math.max(90, Math.min(window.innerHeight * 0.7, from - (ev.clientY - startY)));
+    layout.print = Math.round(h);
+    layout.printClosed = false;
+    applyLayout();
+  };
+  function up(){
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  }
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+});
+$("printHead").onclick = () => {
+  layout.printClosed = !layout.printClosed;
+  applyLayout();
+  try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {}
+  placeClipTab();
+}
+function paintCollapseButtons(){
+  $("collapseL").textContent = layout.leftHidden ? "»" : "«";
+  $("collapseL").title = layout.leftHidden ? "show library" : "collapse library";
+  $("collapseR").textContent = layout.rightHidden ? "‹" : "»";
+  $("collapseR").title = layout.rightHidden ? "show outliner" : "collapse outliner";
+}
+function setLeft(hidden){ layout.leftHidden = hidden; applyLayout(); paintCollapseButtons(); render(); }
+function setRight(hidden){
+  layout.rightHidden = hidden; applyLayout(); paintCollapseButtons();
+  $("needsWin").classList.toggle("rail", hidden);
+}
+$("collapseL").onclick = (e) => { e.stopPropagation(); setLeft(!layout.leftHidden); };
+$("collapseR").onclick = (e) => { e.stopPropagation(); setRight(!layout.rightHidden); };
+document.addEventListener("dnd:toggle-right", () => setRight(!layout.rightHidden));
+// clicking the collapsed rail itself reopens the panel (the button can be missed)
+$("left").addEventListener("click", e => {
+  if (!layout.leftHidden) return;
+  if (e.target.closest && e.target.closest("#tabs")) return;
+  setLeft(false);
+});
+$("needsWin").addEventListener("click", e => {
+  if (!layout.rightHidden) return;
+  setRight(false);
+});
+applyLayout();
+paintCollapseButtons();
+$("needsWin").classList.toggle("rail", !!layout.rightHidden);
 
 $("tab-tiles").onclick = () => setTab("tiles");
 

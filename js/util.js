@@ -19,4 +19,5 @@ export function covers(x, z, fp){
 
 export function cellPos(x, z, fp){ return [(x + fp[0] / 2 - HGRID / 2) * HU, (z + fp[1] / 2 - HGRID / 2) * HU]; }
 
+export const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 export const escA = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");

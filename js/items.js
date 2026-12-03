@@ -2,8 +2,6 @@
 import { PILL_CONN, STOPWORDS } from './config.js';
 import { escA } from './util.js';
 
-export function isStandee(it){ return !!it && (it.k === "mini" || it.k === "terrain"); }
-
 export function fpOf(n){
   const out = [];
   let am;
@@ -23,12 +21,22 @@ export function fpOf(n){
     while ((m = re.exec(n))){
       let a = parseFloat(m[2]), b = parseFloat(m[3]);
       if (!a || !b) continue;
-      if (/^mm(?![A-Za-z_])/i.test(n.slice(m.index + m[0].length))){ a = Math.round(a / 25.4 * 10) / 10; b = Math.round(b / 25.4 * 10) / 10; }
-      else if (/^[_A-Za-z]/.test(n.slice(m.index + m[0].length))){ a = Math.floor(a); b = Math.floor(b); }
+      const after = n.slice(m.index + m[0].length);
+      if (/^mm(?![A-Za-z_])/i.test(after)){ a = Math.round(a / 25.4 * 10) / 10; b = Math.round(b / 25.4 * 10) / 10; }
+      else if (/^[_A-Za-z]/.test(after)){ a = Math.floor(a); b = Math.floor(b); }
       if (a && b) out.push([a, b]);
     }
   }
   return out.find(([a, b]) => a <= 12 && b <= 12) || out[0] || null;
+}
+
+export function isStandee(it){
+  if (!it) return false;
+  if (it.k === "mini") return true;
+  if (it.k !== "terrain") return false;
+  // some floor/grate/door pieces live under scatter/ and are tagged "terrain"
+  // by the scanner; they are still tiles you place in the grid.
+  return !/(floor|tile|base|wall|corner|corridor|grate|grill|stairs|door)/i.test(it.n);
 }
 
 export function wallLen(n){

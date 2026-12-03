@@ -4,6 +4,7 @@ server.log
 index.json
 inventory.json
 scales.json
+footprints.json
 __pycache__/
 *.pyc
 

@@ -2,57 +2,39 @@
 // NOTE: library <-> dungeon and library <-> custom are deliberate two-way imports.
 // All cross-module calls happen inside event handlers (never at module top level),
 // so the cycles are safe.
-import { $, fmt, showInfo } from './util.js';
+import { $, esc, fmt, showInfo } from './util.js';
 import { COL_LABEL, CONN, CONN_NAMES } from './config.js';
-import { nameHTML, pillsOf, isStandee } from './items.js';
-import { state, curFx, curFy, colOrder, favs, saveFavs, inv, invKey, invCount, invBadge, scales, sel, setSel, setCustoms, customItems, keyOf, dItem, byPath, customs, inTab } from './state.js';
-import { apiSetInv, apiSetScale, apiDeleteCustom } from './api.js';
-import { loadSTL, loadCustom, modelScale, clearMesh } from './three-view.js';
-import { setBrush, renderDungeon, updateGhost } from './dungeon.js';
+import { nameHTML, pillsOf } from './items.js';
+import { state, curFx, curFy, colOrder, favs, saveFavs, inv, invKey, invCount, scales, sel, setSel, setCustoms, customItems, keyOf, dItem, byPath, customs, inTab } from './state.js';
+import { apiSetInv, apiDeleteCustom } from './api.js';
+import { loadSTL, loadCustom, clearMesh } from './three-view.js';
+import { setBrush } from './dungeon.js';
 import { openCustomEditor } from './custom.js';
 
+// The bottom bar is gone; the tree rows carry the inventory controls.
 export function updateMeta(it){
   setSel(it);
-  if (!it){ $("mname").textContent = "select a model…"; $("mcount").value = 0; $("mscaleWrap").hidden = true; return; }
-  $("mname").textContent = it._label || it.n;
-  $("mcount").value = invCount(it);
-  const showS = isStandee(it);
-  $("mscaleWrap").hidden = !showS;
-  if (showS) $("sval").textContent = "×" + (Math.round(modelScale(invKey(it)) * 100) / 100);
 }
 
-async function setSelCount(n){
-  if (!sel) return;
-  n = Math.max(0, Math.min(9999, Math.round(+n) || 0));
-  $("mcount").value = n;
-  try { await apiSetInv(invKey(sel), n); }
-  catch (e){ $("mname").textContent = "save failed — is the server running?"; return; }
+// Row control: - owned +
+function invCtl(it){
+  const n = invCount(it);
+  const key = invKey(it);
+  return `<span class="iq${n ? " has" : ""}">` +
+    `<span class="ib" data-m="${esc(key)}" title="one fewer">−</span>` +
+    `<span class="ic${n ? "" : " zero"}">${n || ""}</span>` +
+    `<span class="ib" data-p2="${esc(key)}" title="one more">+</span></span>`;
+}
+
+// One row's owned count, straight from the tree.
+export async function bumpInv(key, delta){
+  const it = dItem(key);
+  const cur = it ? invCount(it) : (inv[key] | 0);
+  const n = Math.max(0, Math.min(9999, cur + delta));
+  try { await apiSetInv(key, n); }
+  catch (e){ showInfo("save failed — is the server running?"); return; }
   render();
-  const btn = document.querySelector(`#tree .f[data-p="${CSS.escape(sel.p)}"]`);
-  if (btn) btn.classList.add("sel");
-  updateMeta(sel);
 }
-
-$("mminus").onclick = () => setSelCount((+$("mcount").value || 0) - 1);
-
-$("mplus").onclick = () => setSelCount((+$("mcount").value || 0) + 1);
-
-$("mcount").onchange = e => setSelCount(e.target.value);
-
-async function setSelScale(f){
-  if (!sel) return;
-  const key = invKey(sel);
-  let v = Math.round(modelScale(key) * f * 1000) / 1000;
-  v = Math.min(8, Math.max(0.05, v));
-  try { await apiSetScale(key, v); }
-  catch (e){ return; }
-  $("sval").textContent = "×" + (Math.round(v * 100) / 100);
-  renderDungeon(); updateGhost();
-}
-
-$("sminus").onclick = () => setSelScale(1 / 1.25);
-
-$("splus").onclick = () => setSelScale(1.25);
 
 function dimOk(d, fx = curFx(), fy = curFy()){
   if (fx === "all" && fy === "all") return true;
@@ -218,7 +200,7 @@ export function render(){
       h += `<details data-path="${esc(full)}"${prefix ? "" : " open"}><summary>${esc(d)}</summary>${html(node[d], full)}</details>`;
     }
     for (const f of files)
-      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span>${invBadge(f)}${nameHTML(f)}${f.e === "custom" ? `<span class="dl" data-g="${f._cid}" title="download STL">⤓</span><span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
+      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span>${nameHTML(f)}${invCtl(f)}${f.e === "custom" ? `<span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
     return h;
   }
   const open = new Set([...$("tree").querySelectorAll("details[open]")].map(d => d.dataset.path));
@@ -228,14 +210,10 @@ export function render(){
   const _ou = Object.values(inv).reduce((a, b) => a + b, 0);
   $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size} · ${_ou.toLocaleString()} pcs owned (${Object.keys(inv).length.toLocaleString()} types)`;
   $("tree").querySelectorAll(".f").forEach(b => b.onclick = e => {
-    const dl = e.target.closest(".dl");
-    if (dl){
-      const a = document.createElement("a");
-      a.href = "/api/customs/" + encodeURIComponent(dl.dataset.g) + "/stl";
-      a.download = dl.dataset.g + ".stl";
-      document.body.appendChild(a); a.click(); a.remove();
-      return;
-    }
+    const dec = e.target.closest(".ib[data-m]");
+    if (dec){ bumpInv(dec.dataset.m, -1); return; }
+    const inc = e.target.closest(".ib[data-p2]");
+    if (inc){ bumpInv(inc.dataset.p2, 1); return; }
     const ed = e.target.closest(".edit");
     if (ed){
       const c = customs.find(x => x.id === ed.dataset.e);

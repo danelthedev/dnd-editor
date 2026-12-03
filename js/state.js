@@ -53,14 +53,23 @@ export function inTab(it){
 
 export let colOrder = ["all"];
 
+// Index ~12k models once; `dItem` used to linear-scan the whole library on
+// every call, which made layout validation cost ~30 ms per drag event.
+let itemIndex = new Map(), itemIndexSrc = null;
+function buildItemIndex(){
+  itemIndex.clear();
+  for (const it of state.items) itemIndex.set(it.r + "/" + it.p, it);
+  itemIndexSrc = state.items;
+}
 export function dItem(key){
   const i = key.indexOf("/");
   const r = key.slice(0, i), p = key.slice(i + 1);
   if (r === "custom") return customItems().find(c => c.p === p) || null;
-  return state.items.find(it => it.r === r && it.p === p) || null;
+  if (itemIndexSrc !== state.items) buildItemIndex();
+  return itemIndex.get(r + "/" + p) || null;
 }
 
-export function setItems(v){ state.items = v; }
+export function setItems(v){ state.items = v; itemIndexSrc = null; }
 export function setCustoms(v){ customs = v; }
 export function setColOrder(v){ colOrder = v; }
 export function setInv(v){ inv = v; }

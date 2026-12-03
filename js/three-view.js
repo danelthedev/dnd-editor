@@ -188,7 +188,7 @@ export function loadSTL(url, meta){
   loader.load(url, g => {
     $("load").style.display = "none";
     g.rotateX(-Math.PI / 2); // STLs are Z-up (print orientation), scene is Y-up
-    g = decimate(g);
+    // no decimation here: this view is one model and should show the real mesh
     g.computeBoundingBox();
     clearMesh();
     const c = g.boundingBox.getCenter(new THREE.Vector3());
@@ -197,7 +197,6 @@ export function loadSTL(url, meta){
     const mat = new THREE.MeshStandardMaterial({ color: 0x9fb4cc, metalness: 0.05, roughness: 0.7 });
     mesh = new THREE.Mesh(g, mat);
     mesh.scale.setScalar(modelScale(meta.r + "/" + meta.p, g));
-    if (sel && invKey(sel) === meta.r + "/" + meta.p && isStandee(dItem(meta.r + "/" + meta.p))){ $("mscaleWrap").hidden = false; $("sval").textContent = "\u00d7" + (Math.round(modelScale(meta.r + "/" + meta.p, g) * 100) / 100); }
     scene.add(mesh);
     fitTo(mesh);
     const mb = (meta.s/1048576);
@@ -289,7 +288,9 @@ export function geomFor(key){
 const geoCache = new Map();
 
 export function getGeo(p){
-  if (!geoCache.has(p)) geoCache.set(p, loader.loadAsync("/tiles/" + encodeURI(p).replace(/#/g, "%23")).then(g => { g.rotateX(-Math.PI / 2); g.computeBoundingBox(); return decimate(g); }));
+  // custom-tile assembly (builder preview + STL export) is full resolution too;
+  // only the dungeon grid simplifies, because it holds hundreds of tiles
+  if (!geoCache.has(p)) geoCache.set(p, loader.loadAsync("/tiles/" + encodeURI(p).replace(/#/g, "%23")).then(g => { g.rotateX(-Math.PI / 2); g.computeBoundingBox(); return g; }));
   return geoCache.get(p);
 }
 

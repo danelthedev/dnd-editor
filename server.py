@@ -2,6 +2,7 @@
 """Phase-1 viewer server (stdlib only). Serves UI + index + tile files."""
 import http.server
 import json
+import subprocess
 import os
 import re
 import shutil
@@ -86,6 +87,29 @@ def _save_scales(sc):
         json.dump(sc, fh)
     os.replace(tmp, SCALES)
 CELL = re.compile(r"^-?\d+,-?\d+$")
+PID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+
+def _open_cmd(path):
+    """Command that opens `path` in a slicer; BAMBU_CMD wins ({file} placeholder)."""
+    import shutil as _sh
+    env = os.environ.get("BAMBU_CMD")
+    if env:
+        parts = env.split()
+        if any("{file}" in x for x in parts):
+            return [x.replace("{file}", path) for x in parts]
+        return parts + [path]
+    for name in ("bambu-studio", "BambuStudio", "bambu_studio"):
+        exe = _sh.which(name)
+        if exe:
+            return [exe, path]
+    flat = _sh.which("flatpak")
+    if flat:
+        return [flat, "run", "com.bambulab.BambuStudio", path]
+    xdg = _sh.which("xdg-open")
+    if xdg:
+        return [xdg, path]
+    return None
 
 
 def _valid_dungeon(d):
@@ -98,7 +122,7 @@ def _valid_dungeon(d):
     if not isinstance(cells, dict) or len(cells) > 5000:
         return None
     clean = {}
-    scale = 1 if d.get("v") == 2 else 2
+    scale = 2 if d.get("v") == 1 else 1
     for k, v in cells.items():
         if not isinstance(k, str) or not CELL.match(k):
             return None
@@ -113,7 +137,11 @@ def _valid_dungeon(d):
         r = v.get("r", 0)
         if r not in (0, 90, 180, 270):
             return None
-        clean["%d,%d" % (x, z)] = {"k": kk, "r": r}
+        cell = {"k": kk, "r": r}
+        pid = v.get("_id")
+        if isinstance(pid, str) and PID.match(pid):
+            cell["_id"] = pid
+        clean["%d,%d" % (x, z)] = cell
     stds = d.get("standees", [])
     if not isinstance(stds, list) or len(stds) > 2000:
         return None
@@ -131,7 +159,11 @@ def _valid_dungeon(d):
         x, z = x * scale, z * scale
         if abs(x) > 128 or abs(z) > 128:
             return None
-        clean_s.append({"k": kk, "r": r, "x": x, "z": z})
+        sd = {"k": kk, "r": r, "x": x, "z": z}
+        pid = s.get("_id")
+        if isinstance(pid, str) and PID.match(pid):
+            sd["_id"] = pid
+        clean_s.append(sd)
     return {"name": name.strip(), "cells": clean, "standees": clean_s, "v": 2}
 
 
@@ -290,6 +322,28 @@ class H(http.server.BaseHTTPRequestHandler):
             if not f.startswith(CUSTOM + os.sep) or not os.path.isfile(f):
                 return self.send_error(404)
             return self._send_file(f)
+        if p == "/api/open":
+            # hand a model file to the slicer (Bambu Studio by default)
+            key = urllib.parse.unquote(urllib.parse.parse_qs(u.query).get("key", [""])[0])
+            root, _, rel = key.partition("/")
+            rdir = ROOTS.get(root) or (CUSTOM if root == "custom" else None)
+            if rdir is None or not rel:
+                return self.send_error(400)
+            ap = os.path.realpath(os.path.join(rdir, rel))
+            if not ap.startswith(rdir + os.sep) or not os.path.isfile(ap):
+                return self.send_error(404)
+            cmd = _open_cmd(ap)
+            if not cmd:
+                return self._send(json.dumps({"ok": False, "error": "no slicer found"}).encode(),
+                                  "application/json")
+            try:
+                subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                 start_new_session=True)
+            except OSError as e:
+                return self._send(json.dumps({"ok": False, "error": str(e)}).encode(),
+                                  "application/json")
+            return self._send(json.dumps({"ok": True, "cmd": cmd[0], "file": ap}).encode(),
+                              "application/json")
         if p.startswith("/src/"):
             rest = urllib.parse.unquote(p[len("/src/"):])
             root, _, rel = rest.partition("/")
@@ -436,8 +490,18 @@ class H(http.server.BaseHTTPRequestHandler):
             did = urllib.parse.unquote(u.path[len("/api/dungeons/"):]).split("/")[0]
             if not CID.match(did):
                 return self.send_error(400)
+            target = os.path.join(DD, did)
+            # keep a copy of design.json before the folder goes away
             try:
-                shutil.rmtree(os.path.join(DD, did))
+                os.makedirs(os.path.join(DD, ".backups"), exist_ok=True)
+                src = os.path.join(target, "design.json")
+                if os.path.isfile(src):
+                    shutil.copy2(src, os.path.join(
+                        DD, ".backups", "%s-%d.json" % (did, int(time.time()))))
+            except OSError:
+                pass
+            try:
+                shutil.rmtree(target)
             except FileNotFoundError:
                 pass
             except OSError:

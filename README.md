@@ -10,28 +10,42 @@ each piece you own, and design dungeons on a grid.
 - **Dungeon editor** — place tiles, props and minis on a grid and see what you're missing.
 
 ## Features
-- **Inventory** — select any model and set how many you physically printed with the −/+ stepper in
-  the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json`
+- **Inventory** — set how many you physically printed with the `− N +` control that appears on each
+  row of the library (there is no bottom bar any more); the
+  total lands in the left menu's status line. Counts persist server-side in `inventory.json`
   (`GET/POST /api/inventory`, count 0 removes the entry).
 - **Dungeon editor** — 64×64 inch build area (4096 in²) drawn on an infinite-feeling grid (dim ½″, brighter 1″ lines that follow the camera; the blue outline marks the actual buildable board). Half-inch resolution, footprints measured from real geometry
   and scaled to print size. Click any tree row to load the brush; a semi-transparent ghost follows the
   cursor (red = blocked). Left-click paints, right-click deletes (a white wireframe previews the target,
   no brush needed), R rotates, overlapping placements are refused. Minis snap to whole inches and need a
-  tile underneath; props place freely; both sit at measured height. Ctrl+Z / Ctrl+R (or Ctrl+Shift+Z /
+  tile underneath; props place freely — no tile required (they sit on the bare grid if nothing is
+  built) — and both sit at measured height. Ctrl+Z / Ctrl+R (or Ctrl+Shift+Z /
   Ctrl+Y) undo/redo. With no brush selected, click a placed piece to select it (green outline) and press
   **X** to delete it. Ctrl+click adds pieces to the selection, and dragging on empty grid draws a
   selection rectangle. Drag a piece to move the whole selection (Shift locks the axis, Alt duplicates,
   Esc cancels); R rotates the selection around its centre, arrows nudge it. Every move/rotate is one
   undo step and is refused — with a red flash — if the result would overlap, leave the board, or drop a
   mini off a tile. Right-click drops the brush. **Esc** clears both the selection and the brush.
-  Moving a piece means delete + re-place. Layouts live in `~/Dungeons&Dragons/dungeons/<id>/design.json`
+  Moving a piece means delete + re-place. Dragging only moves the meshes that are already in the scene
+  (a full rebuild happens once, when a duplicate appears or the drop commits), and model lookups go
+  through an index, so a drag over a 167-piece layout costs ~2 ms per event instead of ~90.
+  Layouts live in `~/Dungeons&Dragons/dungeons/<id>/design.json`
   (`GET/POST/DELETE /api/dungeons`, v2 half-cell coords; older layouts auto-migrate). The top-right
-  overlay lists need vs inventory with missing highlighted, plus an OpenLock clip estimate shown as
-  in-scene clip markers (toggleable, shaped like the real `OpenLOCK_Clip_v5.4`).
-- **Mini scale** — minis over 100mm tall auto-normalize to 30mm (fixes wrong-unit imports); any
-  mini/prop gets a size stepper in the bottom bar, persisted in `scales.json` (`GET/POST /api/scales`).
-- **Perf guard** — meshes over 120k triangles are vertex-cluster decimated to ~60k on load, so 40MB+
-  minis stay interactive. Print files are untouched; only the viewer copy is simplified.
+  overlay is a full-height outliner (the right sidebar): **Tiles / Minis / Props** pills filter by kind,
+  and every **placement** gets its own row (model name), so the card and the map address the same object. Click a row to select that piece in 3D, Ctrl+click to add, Shift+click to take
+  everything between the last click and this row, or pick pieces in the world and the rows light up. Rows live in **your own groups**, which nest: `+` in the pills row adds a
+  top-level group, `+` on a group header adds a child, dragging rows onto a header files the whole current
+  selection, double-click a group **name** to rename it, `×` deletes (children climb one level, pieces fall
+  back to the first group). Pills, groups and collapsed groups persist in `localStorage["dndedit:needs"]`.
+  Clips are drawn in the scene — toggled by the **show clips** pill that sits just left of the right panel
+(Blender's N-panel spot, repositioned whenever the panels change), shaped like the real
+`OpenLOCK_Clip_v5.4`.
+- **Mini scale** — minis over 100mm tall auto-normalize to 30mm (fixes wrong-unit imports); the scale is
+  applied automatically in the dungeon view and persisted in `scales.json` (`GET/POST /api/scales`). There
+  is no manual size widget in the UI.
+- **Perf guard** — only the dungeon grid simplifies geometry: meshes over 120k triangles are
+  vertex-cluster decimated to ~60k as they enter the grid, so 40MB+ minis stay interactive. The Inventory
+  and tile editor always load full resolution, and custom-tile STL export uses the untouched mesh.
 - **Custom tiles** — `+ Custom tile` builder (base + floor + optional wall, stacked 3D preview,
   drag-to-move). Saved in `~/Dungeons&Dragons/custom/<id>/` as `tile.json` (recipe) **and** `tile.stl`
   (merged, print-ready). API: `GET/POST /api/customs`, `PUT/GET /api/customs/<id>/stl`,
@@ -57,6 +71,56 @@ each piece you own, and design dungeons on a grid.
 
 Click the active row in the tree again (or press Esc) to drop the brush.
 
+## AI dungeon generation (MCP)
+
+`mcp_server.py` exposes the app to an MCP client (Claude Desktop/Code, etc.) so an AI can
+generate layouts, check them, and report what you still need to print. Stdlib only, no
+dependencies, no need for the web app to be running.
+
+Register it with your client:
+```json
+{"mcpServers": {"dnd-editor": {"command": "python3",
+  "args": ["/home/danel/Projects/dnd-editor/mcp_server.py"]}}}
+```
+
+Tools:
+
+| Tool | Purpose |
+|---|---|
+| `library_search` | find models by name / kind / role / connector / footprint; returns the `model` keys the other tools take |
+| `library_stats` | library summary (counts by kind and tile size) for planning |
+| `compose_rooms` | **build the shell**: rooms + corridors in → floored rooms with wall-on-tile walls, auto-rotated outward, doorways opened where corridors join |
+| `layout_insights` | walkable vs solid cells, connectivity, doorway cells, ranked prop anchors |
+| `find_spot` | where a *specific* model fits: footprint-checked, wall-adjacent, unoccupied |
+| `dungeon_list` / `dungeon_get` | list saved dungeons; read one with problems and a needs list |
+| `dungeon_create` | create + save (refuses and explains if invalid) |
+| `dungeon_update` | replace/append tiles or minis, or remove tiles by cell |
+| `dungeon_delete` | delete — moved to `dungeons/.trash/<id>-<ts>`, never hard-deleted |
+| `dungeon_validate` | dry-run check without saving |
+
+What the tools now *understand* about the models (all measured from the meshes and cached in
+`modelmeta.json`/`footprints.json`):
+
+- **Footprint** in half-cells, including the editor's auto-scale for oversized minis and any
+  per-model scale from `scales.json` — so the AI and the 3D editor agree on sizes.
+- **Height**, which is how a 25 mm "low wall" is told apart from a 50 mm wall.
+- **Which sides are tall / open** (`tall_sides`, `open_sides`) — this is what makes orientation
+  possible: a wall-on-tile has its wall on one edge, a corridor has two open ends. `compose_rooms`
+  uses it to auto-rotate every wall outward; `rot_side()` converts that to any rotation.
+- **Role** (`floor`, `wall`, `corner`, `corridor`, `door`, `pillar`, `grate`, `stairs`, `hazard`,
+  `prop`, `mini`) inferred from names, so "wall" never accidentally resolves to "low wall". Role, not the
+  scanner's `kind`, decides tile vs prop: a floor/grate/door piece filed under `scatter/` is tagged
+  `terrain` by `scan.py` yet is still a tile you place in the grid — `isStandee()` in `js/items.js` and
+  `mcp_server.py` apply the same rule, which is what keeps editor and validator agreeing.
+- **Per-cell semantics**: wall-on-tile pieces contribute walkable floor plus a 1-cell solid band on
+  their wall side, so minis and props can still stand in the corner of a wall tile but never inside
+  the sculpted wall.
+
+Validation mirrors the editor and adds: nothing may sit inside a wall/pillar, minis need walkable
+floor (not just "a tile"), and `layout_insights` reports whether the dungeon is actually connected.
+
+Turn it inside out with `python3 mcp_selftest.py` (drives every tool over stdio, 22 checks).
+
 ## Stack (deliberately boring)
 - Frontend: static HTML + vanilla ES modules in `js/`, Three.js via CDN importmap (pinned 0.160.0).
   No npm, no build, no bundler — the browser loads the modules directly.
@@ -81,6 +145,17 @@ Click the active row in the tree again (or press Esc) to drop the brush.
 | `js/dungeon.js` | Grid painting, ghost preview, clip markers, needs panel, undo/redo, persistence. |
 | `js/custom.js` | Custom tile builder modal, picklists, stacked preview, STL export. |
 | `js/main.js` | Boot: tab switching, global shortcuts, index load, first render. |
+
+The dungeon tab also has a **print panel** along the bottom, in three columns: per-model totals for
+**Tiles / Minis / Props** (`have/need`, shortfall) plus the clip estimate — the shopping list for a print
+run. Each row has an `open` button that hands the STL to your slicer (`/api/open`): `BAMBU_CMD` if set
+(supports a `{file}` placeholder), else `bambu-studio`, else `flatpak run com.bambulab.BambuStudio`, else
+`xdg-open`. The panel hides itself when the dungeon is empty, resizes by dragging its top handle and
+collapses from its header. Filters (search text, connector, size, collection, favorites/owned toggles) are **per tab** — the tile
+editor, Inventory and dungeon editor each keep their own and restore them when you come back. Both
+sidebars are resizable by dragging their divider, collapsible with the `«`/`»` buttons (the small
+`›`/`‹` pills bring them back), and remember their widths in `localStorage["dndedit:layout"]`. The bottom
+inventory bar only exists on the **Inventory** tab — the dungeon and tile editors don't do counting.
 
 Two deliberate import cycles (`library ↔ dungeon`, `library ↔ custom`) are safe because every
 cross-module call happens inside an event handler, never at module top level.
