@@ -3,6 +3,7 @@
 server.log
 index.json
 inventory.json
+scales.json
 __pycache__/
 *.pyc
 

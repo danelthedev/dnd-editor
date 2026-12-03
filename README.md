@@ -1,20 +1,85 @@
-# dnd-editor — phase 1: content viewer
+# dnd-editor — terrain library, inventory & dungeon designer
 
-Two tabs over one 3D viewer:
+Local web app for a D&D DM: browse a 3D-printable terrain library, track how many of
+each piece you own, and design dungeons on a grid.
+
+## Tabs
 - **Tile editor** — tiles only: type/connector/footprint filters + the custom tile builder.
-- **Model viewer** — every model: collection pills, kind, connector, footprint, size, favorites and owned filters.
-- **Inventory** — select any model, set how many you physically printed with the −/+ stepper in the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json` (API: `GET/POST /api/inventory`, zero removes). Ready for the designer to compute `need − have`.
-Later: dungeon designer.
-- **Dungeon** — third tab: 32×32 1-inch grid, full model filters in the left panel, click any tree row to load the brush, semi-transparent model ghost under the cursor (red = blocked), left-click paints, right-click deletes, R rotates, overlapping placements refused. Layouts save server-side in `~/Dungeons&Dragons/dungeons/<id>/design.json` (`GET/POST/DELETE /api/dungeons`). Pieces list lives in a collapsible top-right overlay: need vs inventory with missing highlighted, OpenLock clip estimate with in-scene clip markers (toggleable, shaped like real `OpenLOCK_Clip_v5.4`).
+  Click the active row again (or press Esc) to drop the brush.
+- **Model viewer** — every model: collection pills, connector, footprint, favorites and owned filters.
+- **Dungeon editor** — place tiles, props and minis on a grid and see what you're missing.
+
+## Features
+- **Inventory** — select any model and set how many you physically printed with the −/+ stepper in
+  the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json`
+  (`GET/POST /api/inventory`, count 0 removes the entry).
+- **Dungeon editor** — 32×32 inch grid at half-inch resolution, footprints measured from real geometry
+  and scaled to print size. Click any tree row to load the brush; a semi-transparent ghost follows the
+  cursor (red = blocked). Left-click paints, right-click deletes (a white wireframe previews the target,
+  no brush needed), R rotates, overlapping placements are refused. Minis snap to whole inches and need a
+  tile underneath; props place freely; both sit at measured height. Ctrl+Z / Ctrl+R (or Ctrl+Shift+Z /
+  Ctrl+Y) undo/redo. With no brush selected, click a placed piece to select it (green outline) and press
+  **X** to delete it. Ctrl+click adds pieces to the selection, and dragging with no brush draws a
+  selection rectangle. Right-click drops the brush. **Esc** clears both the selection and the brush.
+  Moving a piece means delete + re-place. Layouts live in `~/Dungeons&Dragons/dungeons/<id>/design.json`
+  (`GET/POST/DELETE /api/dungeons`, v2 half-cell coords; older layouts auto-migrate). The top-right
+  overlay lists need vs inventory with missing highlighted, plus an OpenLock clip estimate shown as
+  in-scene clip markers (toggleable, shaped like the real `OpenLOCK_Clip_v5.4`).
+- **Mini scale** — minis over 100mm tall auto-normalize to 30mm (fixes wrong-unit imports); any
+  mini/prop gets a size stepper in the bottom bar, persisted in `scales.json` (`GET/POST /api/scales`).
+- **Perf guard** — meshes over 120k triangles are vertex-cluster decimated to ~60k on load, so 40MB+
+  minis stay interactive. Print files are untouched; only the viewer copy is simplified.
+- **Custom tiles** — `+ Custom tile` builder (base + floor + optional wall, stacked 3D preview,
+  drag-to-move). Saved in `~/Dungeons&Dragons/custom/<id>/` as `tile.json` (recipe) **and** `tile.stl`
+  (merged, print-ready). API: `GET/POST /api/customs`, `PUT/GET /api/customs/<id>/stl`,
+  `DELETE /api/customs/<id>`. Edit via ✎, download via ⤓, delete via ✕.
+
+## Controls
+| Input | Action |
+|---|---|
+| Left click | Paint with the current brush, or select a placed piece when no brush is active |
+| Ctrl + click | Add/remove that piece from the selection |
+| Drag (no brush) | Rectangle select — everything the box touches |
+| X | Delete every selected piece |
+| Middle-drag | Orbit the camera |
+| Mouse wheel | Zoom in / out |
+| W A S D | Pan the camera laterally (speed scales with zoom) |
+| R | Rotate the brush 90° |
+| Right click | Drop the current brush |
+| Esc | Clear selection and brush |
+| Ctrl+Z / Ctrl+R | Undo / redo (also Ctrl+Shift+Z, Ctrl+Y) |
+
+Click the active row in the tree again (or press Esc) to drop the brush.
 
 ## Stack (deliberately boring)
-- Frontend: static HTML + vanilla JS, Three.js via CDN importmap (pinned 0.160.0). No npm, no build.
-- Backend: Python stdlib `server.py` (ThreadingHTTPServer). Serves UI, `/api/index`, `/tiles/*`.
-- Index: `scan.py` auto-discovers every top-level folder under `~/Dungeons&Dragons` that contains STLs (except `custom`) → `index.json` (~11.7k models with collection/kind/connector metadata). The server rebuilds it on start and whenever `/api/index` is requested with an index older than 2s, so dropping new models/folders just needs a page refresh.
-- Assets served per root: `/src/<root>/<path>`. `/tiles/...` kept as an alias.
-- Customs: `+ Custom tile` builder (base + floor + optional wall, stacked 3D preview, drag-to-move). Saved server-side in `~/Dungeons&Dragons/custom/<id>/` as `tile.json` (recipe) **and** `tile.stl` (merged, print-ready binary STL, Z-up). API: `GET/POST /api/customs`, `PUT/GET /api/customs/<id>/stl`, `DELETE /api/customs/<id>`. Edit via ✎, download via ⤓, delete via ✕. Older tiles get their STL auto-generated on next load.
+- Frontend: static HTML + vanilla ES modules in `js/`, Three.js via CDN importmap (pinned 0.160.0).
+  No npm, no build, no bundler — the browser loads the modules directly.
+- Backend: Python stdlib `server.py` (ThreadingHTTPServer). Serves the UI, `/js/*`, `/api/*`, `/src/*`.
+- Index: `scan.py` auto-discovers every top-level folder under `~/Dungeons&Dragons` holding STLs
+  (except `custom`) → `index.json` (~11.7k models with collection/kind/connector metadata). The server
+  rebuilds it on start and whenever `/api/index` is requested with an index older than 2s, so dropping
+  new models/folders only needs a page refresh.
+- Assets served per root: `/src/<root>/<path>`; `/tiles/...` kept as an alias.
 
-Skipped: React/Vite/Next, FastAPI, DB, thumbnail pipeline. Add when phase 2 needs it.
+### Frontend modules
+| File | Responsibility |
+|---|---|
+| `app.js` (root) | Entry point — just `import "./js/main.js"`. |
+| `js/config.js` | Grid units (`DU`, `DGRID`, `HU`, `HGRID`), labels, connector lists. No imports. |
+| `js/util.js` | `$`, `escA`, `fmt`, `showInfo`, grid math (`key2rc`, `covers`, `cellPos`, `rotFP`). |
+| `js/items.js` | Pure model metadata: `fpOf`, `labelOf`, `pillsOf`, `nameHTML`, `isStandee`. |
+| `js/state.js` | All mutable app state (library, filters, inventory, scales, customs, selection) + setters, so no module ever reassigns an imported binding. |
+| `js/api.js` | Thin `fetch` wrappers for every endpoint. |
+| `js/three-view.js` | Three.js scene/camera/controls, STL loading + decimation, geometry caches, custom-tile assembly, render loop (`tickHooks`). |
+| `js/library.js` | Tree, faceted filters, inventory counts, bottom detail bar, `pick()`. |
+| `js/dungeon.js` | Grid painting, ghost preview, clip markers, needs panel, undo/redo, persistence. |
+| `js/custom.js` | Custom tile builder modal, picklists, stacked preview, STL export. |
+| `js/main.js` | Boot: tab switching, global shortcuts, index load, first render. |
+
+Two deliberate import cycles (`library ↔ dungeon`, `library ↔ custom`) are safe because every
+cross-module call happens inside an event handler, never at module top level.
+
+Skipped: React/Vite/Next, FastAPI, DB, thumbnail pipeline. Add when a phase needs it.
 
 ## Run / close
 ```bash
@@ -22,5 +87,5 @@ Skipped: React/Vite/Next, FastAPI, DB, thumbnail pipeline. Add when phase 2 need
 ./stop.sh
 ./run.sh 8100   # custom port
 ```
-`scan.py` reruns only if `index.json` missing; delete it to rescan after adding models.
-Needs net for Three.js CDN on first load.
+Delete `index.json` to force a full rescan after adding models.
+Needs network for the Three.js CDN on first load.

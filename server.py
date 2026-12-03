@@ -35,6 +35,7 @@ CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
 os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
+SCALES = os.path.join(HERE, "scales.json")
 DD = os.path.join(BASE_DIR, "dungeons")
 os.makedirs(DD, exist_ok=True)
 
@@ -67,6 +68,23 @@ def _save_inv(inv):
     with open(tmp, "w") as fh:
         json.dump(inv, fh)
     os.replace(tmp, INV)
+def _load_scales():
+    try:
+        with open(SCALES) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            return {k: v for k, v in d.items()
+                    if isinstance(k, str) and isinstance(v, (int, float)) and 0.05 <= v <= 8}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _save_scales(sc):
+    tmp = SCALES + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(sc, fh)
+    os.replace(tmp, SCALES)
 CELL = re.compile(r"^-?\d+,-?\d+$")
 
 
@@ -80,11 +98,12 @@ def _valid_dungeon(d):
     if not isinstance(cells, dict) or len(cells) > 5000:
         return None
     clean = {}
+    scale = 1 if d.get("v") == 2 else 2
     for k, v in cells.items():
         if not isinstance(k, str) or not CELL.match(k):
             return None
-        x, z = (int(n) for n in k.split(","))
-        if abs(x) > 64 or abs(z) > 64:
+        x, z = (int(n) * scale for n in k.split(","))
+        if abs(x) > 128 or abs(z) > 128:
             return None
         if not isinstance(v, dict) or not isinstance(v.get("k"), str):
             return None
@@ -94,8 +113,26 @@ def _valid_dungeon(d):
         r = v.get("r", 0)
         if r not in (0, 90, 180, 270):
             return None
-        clean[k] = {"k": kk, "r": r}
-    return {"name": name.strip(), "cells": clean}
+        clean["%d,%d" % (x, z)] = {"k": kk, "r": r}
+    stds = d.get("standees", [])
+    if not isinstance(stds, list) or len(stds) > 2000:
+        return None
+    clean_s = []
+    for s in stds:
+        if not isinstance(s, dict):
+            return None
+        kk, r, x, z = s.get("k"), s.get("r", 0), s.get("x"), s.get("z")
+        if not isinstance(kk, str) or not kk or len(kk) > 600 or ".." in kk.split("/"):
+            return None
+        if r not in (0, 90, 180, 270):
+            return None
+        if not isinstance(x, int) or not isinstance(z, int):
+            return None
+        x, z = x * scale, z * scale
+        if abs(x) > 128 or abs(z) > 128:
+            return None
+        clean_s.append({"k": kk, "r": r, "x": x, "z": z})
+    return {"name": name.strip(), "cells": clean, "standees": clean_s, "v": 2}
 
 
 def _load_design(did):
@@ -181,6 +218,12 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(os.path.join(HERE, "index.html"))
         if p == "/app.js":
             return self._send_file(os.path.join(HERE, "app.js"))
+        if p.startswith("/js/"):
+            rel = urllib.parse.unquote(p[len("/js/"):])
+            ap = os.path.realpath(os.path.join(HERE, "js", rel))
+            if not ap.startswith(os.path.join(HERE, "js") + os.sep) or not os.path.isfile(ap):
+                return self.send_error(404)
+            return self._send_file(ap)
         if p == "/api/index":
             idx = os.path.join(HERE, "index.json")
             if not os.path.exists(idx) or time.time() - os.path.getmtime(idx) > 2:
@@ -198,6 +241,8 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(idx)
         if p == "/api/inventory":
             return self._send(json.dumps({"counts": _load_inv()}).encode(), "application/json")
+        if p == "/api/scales":
+            return self._send(json.dumps({"scales": _load_scales()}).encode(), "application/json")
         if p == "/api/dungeons":
             out = []
             try:
@@ -311,6 +356,33 @@ class H(http.server.BaseHTTPRequestHandler):
             except OSError:
                 return self.send_error(500)
             return self._send(json.dumps({"key": key, "count": count}).encode(),
+                              "application/json")
+        if u.path == "/api/scales":
+            d = self._read_json()
+            if not isinstance(d, dict) or not isinstance(d.get("key"), str):
+                return self.send_error(400)
+            key = d["key"]
+            if not key or len(key) > 600 or ".." in key.split("/"):
+                return self.send_error(400)
+            try:
+                scale = round(float(d.get("scale", 0)), 3)
+            except (TypeError, ValueError):
+                return self.send_error(400)
+            sc = _load_scales()
+            if scale and abs(scale - 1) > 1e-9:
+                if not 0.05 <= scale <= 8:
+                    return self.send_error(400)
+                sc[key] = scale
+            else:
+                sc.pop(key, None)
+                scale = 0
+            if len(sc) > 20000:
+                return self.send_error(400)
+            try:
+                _save_scales(sc)
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps({"key": key, "scale": scale}).encode(),
                               "application/json")
         if u.path == "/api/dungeons":
             d = self._read_json()

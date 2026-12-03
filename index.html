@@ -103,6 +103,9 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 #meta button{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:14px}
 #meta button:hover{border-color:var(--acc);color:var(--acc)}
 #mcount{width:64px;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 6px;text-align:center}
+#mscaleWrap{display:flex;gap:4px;align-items:center}
+#mscaleWrap[hidden]{display:none}
+#sval{font-size:12px;color:var(--txt);min-width:44px;text-align:center}
 #mcount::-webkit-outer-spin-button,#mcount::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 #mcount{-moz-appearance:textfield;appearance:textfield}
 .f .inv{position:absolute;right:6px;top:4px;color:#8fd18f;font-size:11px;white-space:nowrap}
@@ -188,7 +191,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 </div>
 <div id="right">
   <div id="view"><div id="load">loading…</div><div id="preview"></div><div id="needsWin" hidden><div id="needsHead"><span id="needsSum"></span><span id="clipTog" title="toggle clip markers">clips</span><span id="needsTog">–</span></div><div id="needs"></div></div></div>
-  <div id="meta"><span id="mname">select a model…</span><span style="flex:1"></span><button id="mminus" title="one fewer">−</button><input id="mcount" type="number" min="0" max="9999" value="0"><button id="mplus" title="one more">＋</button></div>
+  <div id="meta"><span id="mname">select a model…</span><span style="flex:1"></span><span id="mscaleWrap" hidden><button id="sminus" title="smaller">−</button><span id="sval">×1</span><button id="splus" title="bigger">＋</button></span><button id="mminus" title="one fewer">−</button><input id="mcount" type="number" min="0" max="9999" value="0"><button id="mplus" title="one more">＋</button></div>
 </div>
 <div id="cmodal"><div id="cbox">
 <h3 id="cmodaltitle">New custom tile</h3>
