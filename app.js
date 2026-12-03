@@ -31,7 +31,7 @@ let sel = null;
 function updateMeta(it){
   sel = it || null;
   if (!it){ $("mname").textContent = "select a model…"; $("mcount").value = 0; return; }
-  $("mname").textContent = `${it._label || it.n} · ${fmt(it.s)}`;
+  $("mname").textContent = it._label || it.n;
   $("mcount").value = invCount(it);
 }
 async function setSelCount(n){
@@ -78,12 +78,25 @@ function customItems(){
 }
 function fpOf(n){
   const out = [];
+  let am;
+  if ((am = n.match(/(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)\s*°/)) ||
+      (am = n.match(/(\d+(?:\.\d+)?)\s*x\s*\+\s*(\d+)\s*°/))) {
+    const a = Math.floor(parseFloat(am[1]));
+    return (a && a <= 12) ? [a, a] : null;
+  }
+  if ((am = n.match(/x(\d+(?:\.\d+)?)\s*°/))) {
+    const a = Math.floor(parseFloat(am[1]));
+    return (a && a <= 12) ? [a, a] : null;
+  }
   const pats = [ /\.([A-Za-z]*)(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(?!\d)(?!\.\d)/g,
                  /(?:^|[^0-9A-Za-z.])([A-Za-z]*)(\d+(?:\.\d+)?)\s*x\s*(\d+(?:\.\d+)?)(?!\d)(?!\.\d)/g ];
   for (const re of pats){
     let m; re.lastIndex = 0;
     while ((m = re.exec(n))){
-      const a = parseFloat(m[2]), b = parseFloat(m[3]);
+      let a = parseFloat(m[2]), b = parseFloat(m[3]);
+      if (!a || !b) continue;
+      if (/^mm(?![A-Za-z_])/i.test(n.slice(m.index + m[0].length))){ a = Math.round(a / 25.4 * 10) / 10; b = Math.round(b / 25.4 * 10) / 10; }
+      else if (/^[_A-Za-z]/.test(n.slice(m.index + m[0].length))){ a = Math.floor(a); b = Math.floor(b); }
       if (a && b) out.push([a, b]);
     }
   }
@@ -184,46 +197,96 @@ tick();
 // ---------- tree / filter / sort ----------
 function keyOf(it){ return it.p; }
 function inTab(it){
-  if (state.tab === "models") return true;
+  if (state.tab !== "tiles") return true;
   return it.r === "tiles" || it.r === "custom";
 }
-function passNoFp(it){
+function passScope(it){
   if (!inTab(it)) return false;
   if (state.favOnly && !favs.has(keyOf(it))) return false;
   if (state.invOnly && !(inv[invKey(it)] > 0)) return false;
   if (state.q && !(it.n.toLowerCase().includes(state.q) || it.p.toLowerCase().includes(state.q))) return false;
-  const ol = state.tab === "tiles" ? state.ol : state.ol2;
-  const hasOl = it.t.includes("openlock"), unsup = it.t.includes("unsupported");
-  if (ol === "ol" && !hasOl) return false;
-  if (ol === "sup" && !(hasOl && !unsup)) return false;
-  if (ol === "unsup" && !(hasOl && unsup)) return false;
-  if (!["all", "ol", "sup", "unsup"].includes(ol) && !it.t.includes(ol)) return false;
-  if (state.tab === "tiles"){
-    if (state.type !== "all" && !it.p.toLowerCase().includes(state.type)) return false;
-  } else {
-    if (state.col !== "all" && it.c !== state.col) return false;
-  }
+  if (state.tab === "tiles" && state.type !== "all" && !it.p.toLowerCase().includes(state.type)) return false;
   return true;
 }
+function passCol(it){
+  if (state.tab === "tiles") return true;
+  return state.col === "all" || it.c === state.col;
+}
+function olVal(){ return state.tab === "tiles" ? state.ol : state.ol2; }
+function olMatch(it, ol){
+  if (ol === "all") return true;
+  const hasOl = it.t.includes("openlock"), unsup = it.t.includes("unsupported");
+  if (ol === "sup") return hasOl && !unsup;
+  if (ol === "unsup") return hasOl && unsup;
+  return it.t.includes(ol);
+}
+function passOl(it){ return olMatch(it, olVal()); }
+function axisVals(pool, other){
+  const out = {};
+  const o = other === "all" ? null : +other;
+  pool.forEach(i => {
+    if (!i._fp) return;
+    const [a, b] = i._fp;
+    if (o === null){ out[a] = (out[a] || 0) + 1; if (b !== a) out[b] = (out[b] || 0) + 1; }
+    else if (a === o && b === o){ out[a] = (out[a] || 0) + 1; }
+    else if (a === o){ out[b] = (out[b] || 0) + 1; }
+    else if (b === o){ out[a] = (out[a] || 0) + 1; }
+  });
+  return out;
+}
+function passNoFp(it){ return passScope(it) && passCol(it) && passOl(it); }
 function pass(it){ return passNoFp(it) && dimOk(it._fp); }
-function updateDimSelects(base){
-  const dims = {};
-  base.forEach(i => { if (i._fp) i._fp.forEach(v => dims[v] = (dims[v] || 0) + 1); });
-  const ids = state.tab === "tiles"
-    ? [["fpx", "fx", "X"], ["fpy", "fy", "Y"]]
-    : [["mfpx", "mfx", "X"], ["mfpy", "mfy", "Y"]];
-  for (const [id, key, label] of ids){
-    const sel = $(id), cur = state[key];
-    sel.innerHTML = `<option value="all">Any ${label}</option>` +
-      Object.keys(dims).sort((a, b) => a - b)
-        .map(v => `<option value="${v}">${v}″ (${dims[v].toLocaleString()})</option>`).join("");
-    if (cur !== "all" && dims[cur]) sel.value = cur;
-    else state[key] = "all";
-  }
+const CONN = ["openlock", "openforge", "dragonlock", "dragonbite", "magnetic", "infinitylock", "plain", "flex"];
+const CONN_NAMES = {openlock: "OpenLock", openforge: "OpenForge", dragonlock: "DragonLock", dragonbite: "DragonBite", magnetic: "Magnetic", infinitylock: "InfinityLock", plain: "Plain", flex: "Flex"};
+let colOrder = ["all"];
+function olValid(pool, ol){
+  if (ol === "all") return true;
+  return pool.some(it => olMatch(it, ol));
+}
+function updateDimSel(id, key, dims, label){
+  const vals = Object.keys(dims).map(Number).sort((a, b) => a - b);
+  const cur = state[key];
+  $(id).innerHTML = `<option value="all">Any ${label}</option>` +
+    vals.map(v => `<option value="${v}">${v}″ (${dims[v].toLocaleString()})</option>`).join("");
+  if (cur !== "all" && dims[cur]) $(id).value = cur;
+  else state[key] = "all";
+}
+function updateDimUIs(valsX, valsY){
+  if (state.tab === "tiles"){ updateDimSel("fpx", "fx", valsX, "X"); updateDimSel("fpy", "fy", valsY, "Y"); }
+  else { updateDimSel("mfpx", "mfx", valsX, "X"); updateDimSel("mfpy", "mfy", valsY, "Y"); }
+}
+function olCounts(items){
+  const cc = {};
+  items.forEach(i => i.t.forEach(t => { if (CONN.includes(t)) cc[t] = (cc[t] || 0) + 1; }));
+  return cc;
+}
+function updateOlSel(id, key, pool){
+  const cc = olCounts(pool);
+  const cur = state[key];
+  const opts = [{v: "all", l: "Any connector"}, {v: "sup", l: "OL supported"}, {v: "unsup", l: "OL unsupported"}]
+    .concat(CONN.filter(t => cc[t]).map(t => ({v: t, l: `${CONN_NAMES[t]} (${cc[t].toLocaleString()})`})));
+  $(id).innerHTML = opts.map(o => `<option value="${o.v}">${o.l}</option>`).join("");
+  if (opts.some(o => o.v === cur)) $(id).value = cur;
+  else state[key] = "all";
+}
+function updateOlUIs(pool){
+  if (state.tab === "tiles") updateOlSel("olsel", "ol", pool);
+  else updateOlSel("olsel2", "ol2", pool);
+}
+function updateCols(colCounts){
+  Object.keys(colCounts).forEach(c => { if (!colOrder.includes(c)) colOrder.push(c); });
+  $("colseg").innerHTML = colOrder.map(c =>
+    `<button data-col="${c}"${c === state.col ? ' class="on"' : (c !== "all" && !(colCounts[c] > 0) ? ' class="zero"' : "")}>${COL_LABEL[c] || c}${c === "all" ? "" : " " + (colCounts[c] || 0).toLocaleString()}</button>`).join("");
 }
 function fmt(n){ return n > 1048576 ? (n/1048576).toFixed(1)+"M" : Math.round(n/1024)+"K"; }
 function pick(it){
   document.querySelectorAll("#tree .f.sel").forEach(b => b.classList.remove("sel"));
+  if (state.tab === "dungeon"){
+    brush = invKey(it);
+    const bb = document.querySelector(`#tree .f[data-p="${CSS.escape(it.p)}"]`);
+    if (bb) bb.classList.add("sel");
+    updateGhost(); return;
+  }
   const btn = document.querySelector(`#tree .f[data-p="${CSS.escape(it.p)}"]`);
   if (btn) btn.classList.add("sel");
   if (it.e === "custom") return loadCustom(it);
@@ -240,9 +303,29 @@ function pick(it){
   updateMeta(it);
 }
 function render(){
-  const base = state.items.concat(customItems()).filter(passNoFp);
-  const items = base.filter(it => dimOk(it._fp));
-  updateDimSelects(base);
+  const all = state.items.concat(customItems());
+  let items = [];
+  for (let pass = 0; pass < 5; pass++){
+    const scopeAll = all.filter(passScope);
+    const poolCol = scopeAll.filter(it => passOl(it) && dimOk(it._fp));
+    const colCounts = {};
+    poolCol.forEach(it => colCounts[it.c] = (colCounts[it.c] || 0) + 1);
+    const poolOl = scopeAll.filter(it => passCol(it) && dimOk(it._fp));
+    const poolD = scopeAll.filter(it => passCol(it) && passOl(it));
+    const valsX = axisVals(poolD, curFy());
+    const valsY = axisVals(poolD, curFx());
+    let changed = false;
+    if (state.tab !== "tiles" && state.col !== "all" && !(colCounts[state.col] > 0)){ state.col = "all"; changed = true; }
+    if (!olValid(poolOl, olVal())){ if (state.tab === "tiles") state.ol = "all"; else state.ol2 = "all"; changed = true; }
+    if (curFx() !== "all" && !valsX[curFx()]){ if (state.tab === "tiles") state.fx = "all"; else state.mfx = "all"; changed = true; }
+    if (curFy() !== "all" && !valsY[curFy()]){ if (state.tab === "tiles") state.fy = "all"; else state.mfy = "all"; changed = true; }
+    if (changed) continue;
+    updateCols(colCounts);
+    updateOlUIs(poolOl);
+    updateDimUIs(valsX, valsY);
+    items = scopeAll.filter(it => passCol(it) && passOl(it) && dimOk(it._fp));
+    break;
+  }
   const byId = new Map(items.map(i => [i.p, i]));
   // nest: top/…/file
   const root = {};
@@ -272,7 +355,7 @@ function render(){
   $("tree").querySelectorAll("details").forEach(d => { if (open.has(d.dataset.path)) d.open = true; });
   const scope = state.items.concat(customItems()).filter(inTab).length;
   const _ou = Object.values(inv).reduce((a, b) => a + b, 0);
-  $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size} · 📦 ${_ou.toLocaleString()} pcs (${Object.keys(inv).length.toLocaleString()} types)`;
+  $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size} · ${_ou.toLocaleString()} pcs owned (${Object.keys(inv).length.toLocaleString()} types)`;
   $("tree").querySelectorAll(".f").forEach(b => b.onclick = e => {
     const dl = e.target.closest(".dl");
     if (dl){
@@ -293,7 +376,6 @@ function render(){
       const id = del.dataset.d;
       apiDeleteCustom(id).then(() => {
         customs = customs.filter(c => c.id !== id);
-        buildCols();
         [...favs].forEach(p => { if (p.startsWith("custom/") && p.endsWith("/" + id)) favs.delete(p); });
         saveFavs(); render();
       }).catch(() => showInfo("delete failed — is the server running?"));
@@ -323,6 +405,323 @@ function render(){
   $("invonly2").classList.toggle("on", state.invOnly);
   render();
 });
+// ---------- dungeon ----------
+const DU = 25.4, DGRID = 32;
+let dungeons = [], dcur = null, brush = null, drot = 0, dirty = false;
+let dgrp = null, dgrid = null, ghostBox = null, ghostMesh = null, dLoaded = false, hoverCell = null, dToken = 0;
+const geomCache = new Map();
+const geomReady = new Map();
+const dmat = new THREE.MeshStandardMaterial({color: 0x9fb4cc, metalness: 0.05, roughness: 0.7});
+const ghostBoxMat = new THREE.MeshBasicMaterial({color: 0x7cc4ff, transparent: true, opacity: 0.35, depthWrite: false});
+const ghostMeshMat = new THREE.MeshStandardMaterial({color: 0x9fb4cc, transparent: true, opacity: 0.55, depthWrite: false});
+function dItem(key){
+  const i = key.indexOf("/");
+  const r = key.slice(0, i), p = key.slice(i + 1);
+  if (r === "custom") return customItems().find(c => c.p === p) || null;
+  return state.items.find(it => it.r === r && it.p === p) || null;
+}
+function fpOf2(it){
+  const fp = it._fp || null;
+  if (!fp) return [1, 1];
+  return [Math.max(1, Math.round(fp[0])), Math.max(1, Math.round(fp[1]))];
+}
+function rotFP(fp, r){ return (r % 180) ? [fp[1], fp[0]] : [fp[0], fp[1]]; }
+function key2rc(k){ const [x, z] = k.split(",").map(Number); return [x, z]; }
+function covers(x, z, fp){
+  const cells = [];
+  for (let i = 0; i < fp[0]; i++) for (let j = 0; j < fp[1]; j++) cells.push((x + i) + "," + (z + j));
+  return cells;
+}
+function cellPos(x, z, fp){ return [(x + fp[0] / 2 - DGRID / 2) * DU, (z + fp[1] / 2 - DGRID / 2) * DU]; }
+function geomFor(key){
+  if (!geomCache.has(key)){
+    geomCache.set(key, (async () => {
+      const it = dItem(key);
+      if (!it || it.e !== ".stl") return null;
+      const url = "/src/" + it.r + "/" + encodeURI(it.p).replace(/#/g, "%23");
+      const g = await new Promise((res, rej) => new STLLoader().load(url, res, undefined, rej));
+      g.rotateX(-Math.PI / 2);
+      g.computeBoundingBox();
+      const bc = g.boundingBox.getCenter(new THREE.Vector3());
+      g.translate(-bc.x, -g.boundingBox.min.y, -bc.z);
+      return g;
+    })().then(g => { geomReady.set(key, g); if (state.tab === "dungeon") updateGhost(); return g; }).catch(() => null));
+  }
+  return geomCache.get(key);
+}
+async function renderDungeon(){
+  const t = ++dToken;
+  if (!dgrp){ dgrp = new THREE.Group(); scene.add(dgrp); }
+  dgrp.clear();
+  if (!dcur){ renderNeeds(); return; }
+  const jobs = [];
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    const [x, z] = key2rc(k);
+    const it = dItem(pl.k);
+    const fp = rotFP(it ? fpOf2(it) : [1, 1], pl.r);
+    const [wx, wz] = cellPos(x, z, fp);
+    if (!it || it.e !== ".stl"){
+      const m = new THREE.Mesh(new THREE.BoxGeometry(fp[0] * DU, 8, fp[1] * DU),
+        new THREE.MeshBasicMaterial({color: 0xff5c5c, wireframe: true}));
+      m.position.set(wx, 4, wz); dgrp.add(m); continue;
+    }
+    jobs.push(geomFor(pl.k).then(g => ({g, pl, x, z})));
+  }
+  const built = await Promise.all(jobs);
+  if (t !== dToken) return;
+  for (const {g, pl, x, z} of built){
+    if (!g) continue;
+    const it = dItem(pl.k);
+    if (!it) continue;
+    const fp = rotFP(fpOf2(it), pl.r);
+    const [wx, wz] = cellPos(x, z, fp);
+    const m = new THREE.Mesh(g, dmat);
+    m.rotation.y = -pl.r * Math.PI / 180;
+    m.position.set(wx, 0, wz);
+    dgrp.add(m);
+  }
+  renderNeeds();
+}
+function dungeonStats(){
+  const need = new Map(), occ = new Map();
+  for (const [k, pl] of Object.entries(dcur ? dcur.cells : {})){
+    need.set(pl.k, (need.get(pl.k) || 0) + 1);
+    const it = dItem(pl.k);
+    const fp = rotFP(it ? fpOf2(it) : [1, 1], pl.r);
+    const [x, z] = key2rc(k);
+    for (const c of covers(x, z, fp)) if (!occ.has(c)) occ.set(c, {pl, it});
+  }
+  let clips = 0;
+  for (const [c, a] of occ){
+    const [x, z] = key2rc(c);
+    for (const n of [(x + 1) + "," + z, x + "," + (z + 1)]){
+      const b = occ.get(n);
+      if (!b || b.pl === a.pl) continue;
+      if (a.it && b.it && a.it.t.includes("openlock") && b.it.t.includes("openlock")) clips++;
+    }
+  }
+  return {need, clips};
+}
+function renderNeeds(){
+  const sum = $("needsSum"), el = $("needs");
+  if (!dcur || !Object.keys(dcur.cells).length){
+    sum.textContent = "empty";
+    el.innerHTML = "<div class='nh'>pick a brush, click the grid</div>"; return;
+  }
+  const {need, clips} = dungeonStats();
+  let have = 0, miss = 0;
+  const rows = [...need.entries()].map(([k, n]) => {
+    const h = inv[k] | 0, m = Math.max(0, n - h);
+    have += Math.min(n, h); miss += m;
+    const it = dItem(k);
+    return {k, n, h, m, label: it ? (it._label || it.n) : k + " (missing file)"};
+  }).sort((a, b) => b.m - a.m || b.n - a.n);
+  const total = [...need.values()].reduce((a, b) => a + b, 0);
+  sum.textContent = `${total} pcs · have ${have} · missing ${miss} · ~${clips} clips`;
+  el.innerHTML = rows.map(r => `<div class='nr' data-k="${r.k.replace(/"/g, "&quot;")}"><span class='nm2'>${r.label} ×${r.n}</span><span class='${r.m ? "miss" : "ok"}'>${r.m ? "missing " + r.m : "have " + r.h}</span></div>`).join("");
+  el.querySelectorAll(".nr").forEach(d => d.onclick = () => { const it = dItem(d.dataset.k); if (it) pick(it); });
+}
+let brushDeb = 0;
+$("brushQ").oninput = e => {
+  clearTimeout(brushDeb);
+  brushDeb = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); render(); }, 150);
+};
+function eventCell(e){
+  const r = renderer.domElement.getBoundingClientRect();
+  const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
+    -((e.clientY - r.top) / r.height) * 2 + 1);
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(m, camera);
+  const t = -rc.ray.origin.y / rc.ray.direction.y;
+  if (!isFinite(t) || t < 0) return null;
+  const p = rc.ray.origin.clone().add(rc.ray.direction.clone().multiplyScalar(t));
+  const x = Math.floor(p.x / DU + DGRID / 2), z = Math.floor(p.z / DU + DGRID / 2);
+  if (x < 0 || z < 0 || x >= DGRID || z >= DGRID) return null;
+  return [x, z];
+}
+function updateGhost(){
+  if (!ghostBox){
+    ghostBox = new THREE.Mesh(new THREE.BoxGeometry(DU, DU, DU), ghostBoxMat);
+    ghostBox.visible = false; scene.add(ghostBox);
+  }
+  if (!ghostMesh){
+    ghostMesh = new THREE.Mesh(new THREE.BufferGeometry(), ghostMeshMat);
+    ghostMesh.visible = false; scene.add(ghostMesh);
+  }
+  ghostBox.visible = ghostMesh.visible = false;
+  if (state.tab !== "dungeon" || !hoverCell || !dcur || !brush) return;
+  const it = dItem(brush);
+  if (it && it.e === ".stl" && !geomCache.has(brush)) geomFor(brush);
+  const [fx, fz] = rotFP(it ? fpOf2(it) : [1, 1], drot);
+  const [wx, wz] = cellPos(hoverCell[0], hoverCell[1], [fx, fz]);
+  const ok = placeOk(hoverCell[0], hoverCell[1], [fx, fz]);
+  const g = geomReady.get(brush);
+  if (g){
+    ghostMesh.geometry = g;
+    ghostMesh.rotation.y = -drot * Math.PI / 180;
+    ghostMesh.position.set(wx, 0, wz);
+    ghostMeshMat.color.setHex(ok ? 0x9fb4cc : 0xff5c5c);
+    ghostMesh.visible = true;
+  } else {
+    ghostBox.scale.set(fx, 1, fz);
+    ghostBox.position.set(wx, DU / 2, wz);
+    ghostBoxMat.color.setHex(ok ? 0x7cc4ff : 0xff5c5c);
+    ghostBox.visible = true;
+  }
+}
+function markDirty(){ dirty = true; $("dsave").textContent = "Save ●"; }
+function occSet(){
+  const occ = new Set();
+  if (!dcur) return occ;
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    const [x, z] = key2rc(k);
+    const it = dItem(pl.k);
+    const fp = rotFP(it ? fpOf2(it) : [1, 1], pl.r);
+    for (const c of covers(x, z, fp)) occ.add(c);
+  }
+  return occ;
+}
+function placeOk(x, z, fp){
+  if (x < 0 || z < 0 || x + fp[0] > DGRID || z + fp[1] > DGRID) return false;
+  const occ = occSet();
+  return !covers(x, z, fp).some(c => occ.has(c));
+}
+function rotateBrush(){
+  drot = (drot + 90) % 360;
+  updateGhost();
+}
+function paintAt(x, z){
+  const it = brush && dItem(brush);
+  if (!it) return;
+  const fp = rotFP(fpOf2(it), drot);
+  if (x + fp[0] > DGRID || z + fp[1] > DGRID) return;
+  if (!placeOk(x, z, fp)) return;
+  dcur.cells[x + "," + z] = {k: brush, r: drot};
+  markDirty(); renderDungeon();
+}
+function eraseAt(x, z){
+  const keys = Object.keys(dcur.cells);
+  for (let i = keys.length - 1; i >= 0; i--){
+    const [ax, az] = key2rc(keys[i]);
+    const pl = dcur.cells[keys[i]];
+    const it = dItem(pl.k);
+    const fp = rotFP(it ? fpOf2(it) : [1, 1], pl.r);
+    if (x >= ax && x < ax + fp[0] && z >= az && z < az + fp[1]){
+      delete dcur.cells[keys[i]];
+      markDirty(); renderDungeon(); return;
+    }
+  }
+}
+let pdPos = null;
+renderer.domElement.addEventListener("pointerdown", e => { if (e.button === 0) pdPos = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", e => {
+  if (state.tab !== "dungeon" || !pdPos) return;
+  const dx = e.clientX - pdPos[0], dy = e.clientY - pdPos[1];
+  pdPos = null;
+  if (e.button !== 0 || dx * dx + dy * dy > 36 || !dcur) return;
+  const c = eventCell(e);
+  if (!c) return;
+  paintAt(c[0], c[1]);
+});
+renderer.domElement.addEventListener("contextmenu", e => {
+  if (state.tab !== "dungeon" || !dcur) return;
+  e.preventDefault();
+  const c = eventCell(e);
+  if (c) eraseAt(c[0], c[1]);
+});
+renderer.domElement.addEventListener("pointermove", e => {
+  if (state.tab !== "dungeon"){ if (ghostBox) ghostBox.visible = false; if (ghostMesh) ghostMesh.visible = false; return; }
+  hoverCell = eventCell(e); updateGhost();
+});
+async function enterDungeon(){
+  if (!dgrid){
+    dgrid = new THREE.GridHelper(DGRID * DU, DGRID, 0x7cc4ff, 0x2a3340);
+    dgrid.visible = false; scene.add(dgrid);
+  }
+  if (!dgrp){ dgrp = new THREE.Group(); scene.add(dgrp); }
+  dgrid.visible = true; grid.visible = false;
+  clearMesh(); $("preview").style.display = "none";
+  camera.position.set(DGRID * DU * 0.3, DGRID * DU * 0.55, DGRID * DU * 0.3);
+  ctl.target.set(0, 0, 0); ctl.update();
+  if (!dLoaded){ dLoaded = true; await refreshDungeons(); }
+  $("needsWin").hidden = false;
+  updateGhost(); renderDungeon();
+}
+function exitDungeon(){
+  dToken++;
+  if (dgrid) dgrid.visible = false;
+  grid.visible = true;
+  if (ghostBox) ghostBox.visible = false;
+  if (ghostMesh) ghostMesh.visible = false;
+  if (dgrp) dgrp.clear();
+  $("needsWin").hidden = true;
+  updateMeta(sel);
+}
+async function refreshDungeons(){
+  let ds = [];
+  try { ds = (await (await fetch("/api/dungeons")).json()).dungeons || []; } catch (e) {}
+  dungeons = ds;
+  $("dlist").innerHTML = `<option value="">— pick a dungeon —</option>` +
+    ds.map(d => `<option value="${d.id}">${d.name} (${d.ncells})</option>`).join("");
+  if (dcur && dcur.id) $("dlist").value = dcur.id;
+}
+async function openDungeon(id){
+  if (!id){
+    dcur = null; $("dname").value = "";
+    dirty = false; $("dsave").textContent = "Save"; renderDungeon(); return;
+  }
+  try {
+    const d = await (await fetch("/api/dungeons/" + encodeURIComponent(id))).json();
+    dcur = {id, name: d.name, cells: d.cells || {}};
+  } catch (e){ dcur = null; }
+  $("dname").value = dcur ? dcur.name : "";
+  dirty = false; $("dsave").textContent = "Save";
+  renderDungeon();
+}
+$("dlist").onchange = e => {
+  if (dirty && dcur && !confirm("Discard unsaved changes?")){ e.target.value = dcur.id || ""; return; }
+  openDungeon(e.target.value);
+};
+$("needsHead").onclick = () => {
+  const w = $("needsWin");
+  w.classList.toggle("closed");
+  $("needsTog").textContent = w.classList.contains("closed") ? "+" : "–";
+};
+$("dnew").onclick = () => {
+  if (dirty && dcur && !confirm("Discard unsaved changes?")) return;
+  dcur = {id: null, name: "", cells: {}};
+  $("dname").value = ""; $("dlist").value = "";
+  dirty = false; $("dsave").textContent = "Save"; renderDungeon();
+};
+$("dname").oninput = e => { if (dcur){ dcur.name = e.target.value; markDirty(); } };
+$("dsave").onclick = async () => {
+  if (!dcur) return;
+  const name = $("dname").value.trim();
+  if (!name){ $("dname").focus(); $("dname").style.borderColor = "#ff5c5c"; setTimeout(() => $("dname").style.borderColor = "", 1200); return; }
+  dcur.name = name;
+  try {
+    const r = await fetch("/api/dungeons", {method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({id: dcur.id, name: dcur.name, cells: dcur.cells})});
+    if (!r.ok) throw new Error();
+    dcur.id = (await r.json()).id;
+    dirty = false; $("dsave").textContent = "Save";
+    await refreshDungeons();
+  } catch (e){ const b = $("dsave"), o = b.textContent; b.textContent = "Failed"; setTimeout(() => b.textContent = o, 1400); }
+};
+$("ddel").onclick = async () => {
+  if (!dcur || !dcur.id) return;
+  if (!confirm(`Delete "${dcur.name}"?`)) return;
+  await fetch("/api/dungeons/" + encodeURIComponent(dcur.id), {method: "DELETE"});
+  dcur = null; $("dname").value = ""; dirty = false; $("dsave").textContent = "Save";
+  await refreshDungeons(); renderDungeon();
+};
+document.addEventListener("keydown", e => {
+  if (state.tab !== "dungeon") return;
+  const a = document.activeElement;
+  if (a && (a.tagName === "INPUT" || a.tagName === "SELECT" || a.tagName === "TEXTAREA")) return;
+  if (e.key === "r" || e.key === "R") rotateBrush();
+});
 let deb = 0;
 $("q").oninput = e => { clearTimeout(deb);
   deb = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); render(); }, 150); };
@@ -341,25 +740,23 @@ $("colseg").addEventListener("click", e => {
   $("colseg").querySelectorAll("button").forEach(x => x.classList.remove("on"));
   b.classList.add("on"); state.col = b.dataset.col; render();
 });
-function buildCols(){
-  const colCount = {};
-  state.items.concat(customItems()).forEach(i => colCount[i.c] = (colCount[i.c] || 0) + 1);
-  const cols = ["all", ...Object.keys(colCount).sort((a, b) => colCount[b] - colCount[a])];
-  $("colseg").innerHTML = cols.map(c =>
-    `<button data-col="${c}"${c === state.col ? ' class="on"' : ""}>${COL_LABEL[c] || c}${c === "all" ? "" : " " + colCount[c].toLocaleString()}</button>`).join("");
-  if (!cols.includes(state.col)) state.col = "all";
-}
 function setTab(tab){
   state.tab = tab;
   $("tab-tiles").classList.toggle("on", tab === "tiles");
   $("tab-models").classList.toggle("on", tab === "models");
+  $("tab-dungeon").classList.toggle("on", tab === "dungeon");
   $("tileFilters").hidden = tab !== "tiles";
-  $("modelFilters").hidden = tab !== "models";
+  $("modelFilters").hidden = tab !== "models" && tab !== "dungeon";
+  $("dungeonControls").hidden = tab !== "dungeon";
   $("cnew").hidden = tab !== "tiles";
+  if (tab === "dungeon") enterDungeon(); else exitDungeon();
+  if (tab === "dungeon") $("brushQ").value = state.q;
+  if (tab === "tiles") $("q").value = state.q;
   render();
 }
 $("tab-tiles").onclick = () => setTab("tiles");
 $("tab-models").onclick = () => setTab("models");
+$("tab-dungeon").onclick = () => setTab("dungeon");
 $("cnew").onclick = () => openCustomEditor(null);
 function openCustomEditor(c){
   editId = c ? c.id : null;
@@ -800,7 +1197,6 @@ $("csave").onclick = () => {
     const t = customs.find(x => x.id === id);
     if (t) Object.assign(t, JSON.parse(JSON.stringify(c)));
     else customs.push(JSON.parse(JSON.stringify(c)));
-    buildCols();
     return exportSTL(c.parts, id).then(() => {
       hoverPick = null; editId = null;
       $("cmodal").classList.remove("open");
@@ -822,29 +1218,19 @@ fetch("/api/index").then(r => r.json()).then(async j => {
   if (j.error){ $("stats").textContent = j.error; return; }
   state.items = j.items.filter(i => i.e === ".stl");
   state.items.forEach(i => { i._fp = fpOf(i.n); if (i.r === "tiles") byPath.set(i.p, i); i._label = labelOf(i.n); i._pills = pillsOf(i); });
-  const CONN = ["openlock", "openforge", "dragonlock", "dragonbite", "magnetic", "infinitylock", "plain", "flex"];
-  const names = {openlock: "OpenLock", openforge: "OpenForge", dragonlock: "DragonLock", dragonbite: "DragonBite", magnetic: "Magnetic", infinitylock: "InfinityLock", plain: "Plain", flex: "Flex"};
-  const cc = {};
-  state.items.forEach(i => i.t.forEach(t => { if (CONN.includes(t)) cc[t] = (cc[t] || 0) + 1; }));
-  const connOpts = (withCounts, allLabel) => `<option value="all">${allLabel}</option>` +
-    '<option value="sup">OL supported</option><option value="unsup">OL unsupported</option>' +
-    CONN.filter(t => cc[t]).map(t => `<option value="${t}">${names[t]}${withCounts ? " (" + cc[t].toLocaleString() + ")" : ""}</option>`).join("");
-  $("olsel").innerHTML = connOpts(true, "Any connector");
-  $("olsel2").innerHTML = connOpts(true, "Any connector");
 
-  buildCols();
+  { const cc0 = {}; state.items.forEach(i => cc0[i.c] = (cc0[i.c] || 0) + 1);
+    colOrder = ["all", ...Object.keys(cc0).sort((a, b) => cc0[b] - cc0[a])]; }
   $("ccon").innerHTML = '<option value="all">Any lock</option>' +
-    CONN.filter(t => cc[t]).map(t => `<option value="${t}">${names[t]}</option>`).join("");
+    CONN.map(t => `<option value="${t}">${CONN_NAMES[t]}</option>`).join("");
   const ds = {};
   state.items.forEach(i => { if (i._fp) i._fp.forEach(v => ds[v] = 1); });
   const dopts = '<option value="all">Any $</option>' +
     Object.keys(ds).sort((a, b) => a - b).map(v => `<option value="${v}">${v}″</option>`).join("");
   $("cfx").innerHTML = dopts.replaceAll("Any $", "Any X");
   $("cfy").innerHTML = dopts.replaceAll("Any $", "Any Y");
-  updateDimSelects(state.items.filter(i => i.t.length >= 0 && (state.tab === "models" || i.r === "tiles")));
   try { customs = await apiListCustoms(); }
   catch (e) { customs = []; }
-  buildCols();
   // backfill STL exports for older customs saved before STL export existed
   customs.filter(c => !c.hasStl && Array.isArray(c.parts)).forEach(c => {
     exportSTL(c.parts, c.id).catch(() => {});

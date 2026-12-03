@@ -35,6 +35,8 @@ CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
 os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
+DD = os.path.join(BASE_DIR, "dungeons")
+os.makedirs(DD, exist_ok=True)
 
 
 def _load_custom(cid):
@@ -65,6 +67,52 @@ def _save_inv(inv):
     with open(tmp, "w") as fh:
         json.dump(inv, fh)
     os.replace(tmp, INV)
+CELL = re.compile(r"^-?\d+,-?\d+$")
+
+
+def _valid_dungeon(d):
+    if not isinstance(d, dict):
+        return None
+    name = d.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        return None
+    cells = d.get("cells")
+    if not isinstance(cells, dict) or len(cells) > 5000:
+        return None
+    clean = {}
+    for k, v in cells.items():
+        if not isinstance(k, str) or not CELL.match(k):
+            return None
+        x, z = (int(n) for n in k.split(","))
+        if abs(x) > 64 or abs(z) > 64:
+            return None
+        if not isinstance(v, dict) or not isinstance(v.get("k"), str):
+            return None
+        kk = v["k"]
+        if not kk or len(kk) > 600 or ".." in kk.split("/"):
+            return None
+        r = v.get("r", 0)
+        if r not in (0, 90, 180, 270):
+            return None
+        clean[k] = {"k": kk, "r": r}
+    return {"name": name.strip(), "cells": clean}
+
+
+def _load_design(did):
+    try:
+        with open(os.path.join(DD, did, "design.json")) as fh:
+            d = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    clean = _valid_dungeon(d)
+    if clean is None:
+        return None
+    try:
+        clean["updated"] = time.strftime("%Y-%m-%d", time.localtime(
+            os.path.getmtime(os.path.join(DD, did, "design.json"))))
+    except OSError:
+        clean["updated"] = ""
+    return clean
 
 def _valid_custom(d):
     if not isinstance(d, dict):
@@ -150,6 +198,30 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(idx)
         if p == "/api/inventory":
             return self._send(json.dumps({"counts": _load_inv()}).encode(), "application/json")
+        if p == "/api/dungeons":
+            out = []
+            try:
+                names = sorted(os.listdir(DD))
+            except OSError:
+                names = []
+            for did in names:
+                if not CID.match(did):
+                    continue
+                d = _load_design(did)
+                if d is None:
+                    continue
+                out.append({"id": did, "name": d["name"], "updated": d.get("updated", ""),
+                            "ncells": len(d["cells"])})
+            return self._send(json.dumps({"dungeons": out}).encode(), "application/json")
+        if p.startswith("/api/dungeons/"):
+            did = urllib.parse.unquote(p[len("/api/dungeons/"):]).strip("/")
+            if not CID.match(did):
+                return self.send_error(400)
+            d = _load_design(did)
+            if d is None:
+                return self.send_error(404)
+            d["id"] = did
+            return self._send(json.dumps(d).encode(), "application/json")
         if p == "/api/customs":
             out = []
             try:
@@ -240,6 +312,28 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_error(500)
             return self._send(json.dumps({"key": key, "count": count}).encode(),
                               "application/json")
+        if u.path == "/api/dungeons":
+            d = self._read_json()
+            if not isinstance(d, dict):
+                return self.send_error(400)
+            did = d.get("id") or ""
+            if did and (not isinstance(did, str) or not CID.match(did)):
+                return self.send_error(400)
+            if not did:
+                did = "d%x" % int(time.time() * 1000)
+            clean = _valid_dungeon(d)
+            if clean is None:
+                return self.send_error(400)
+            try:
+                os.makedirs(os.path.join(DD, did), exist_ok=True)
+                tmp = os.path.join(DD, did, "design.json.tmp")
+                with open(tmp, "w") as fh:
+                    json.dump(clean, fh)
+                os.replace(tmp, os.path.join(DD, did, "design.json"))
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps({"ok": True, "id": did}).encode(),
+                              "application/json")
         if u.path != "/api/customs":
             return self.send_error(404)
         d = self._read_json()
@@ -266,6 +360,17 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path.startswith("/api/dungeons/"):
+            did = urllib.parse.unquote(u.path[len("/api/dungeons/"):]).split("/")[0]
+            if not CID.match(did):
+                return self.send_error(400)
+            try:
+                shutil.rmtree(os.path.join(DD, did))
+            except FileNotFoundError:
+                pass
+            except OSError:
+                return self.send_error(500)
+            return self._send(b'{"ok": true}', "application/json")
         if not u.path.startswith("/api/customs/"):
             return self.send_error(404)
         cid = urllib.parse.unquote(u.path[len("/api/customs/"):]).split("/")[0]
