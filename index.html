@@ -124,6 +124,8 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 #needsHead{display:flex;gap:6px;align-items:center;padding:6px 10px;cursor:pointer;font-size:12px;color:var(--txt)}
 #needsSum{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #needsTog{color:var(--dim)}
+#clipTog{color:var(--acc);cursor:pointer;font-size:11px;border:1px solid var(--line);border-radius:8px;padding:0 6px}
+#clipTog.off{color:var(--dim)}
 #needsWin.closed #needs{display:none}
 #needsWin #needs{border-top:1px solid var(--line);padding:6px 10px;overflow:auto}
 #needs{font-size:12px;display:grid;gap:4px;max-height:320px;overflow:auto}
@@ -140,7 +142,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
   <div id="tabs">
     <button id="tab-tiles" class="on">Tile editor</button>
     <button id="tab-models">Model viewer</button>
-    <button id="tab-dungeon">Dungeon</button>
+    <button id="tab-dungeon">Dungeon editor</button>
   </div>
   <div id="controls">
     <div id="tileFilters">
@@ -185,7 +187,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
   <div id="tree"></div>
 </div>
 <div id="right">
-  <div id="view"><div id="load">loading…</div><div id="preview"></div><div id="needsWin" hidden><div id="needsHead"><span id="needsSum"></span><span id="needsTog">–</span></div><div id="needs"></div></div></div>
+  <div id="view"><div id="load">loading…</div><div id="preview"></div><div id="needsWin" hidden><div id="needsHead"><span id="needsSum"></span><span id="clipTog" title="toggle clip markers">clips</span><span id="needsTog">–</span></div><div id="needs"></div></div></div>
   <div id="meta"><span id="mname">select a model…</span><span style="flex:1"></span><button id="mminus" title="one fewer">−</button><input id="mcount" type="number" min="0" max="9999" value="0"><button id="mplus" title="one more">＋</button></div>
 </div>
 <div id="cmodal"><div id="cbox">

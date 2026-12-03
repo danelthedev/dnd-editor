@@ -410,8 +410,13 @@ const DU = 25.4, DGRID = 32;
 let dungeons = [], dcur = null, brush = null, drot = 0, dirty = false;
 let dgrp = null, dgrid = null, ghostBox = null, ghostMesh = null, dLoaded = false, hoverCell = null, dToken = 0;
 const geomCache = new Map();
+const CLIP_KEY = "tiles/bases/clips/OpenLOCK_Clip_v5.4.stl";
+let showClips = true;
+const clipMeshes = [];
 const geomReady = new Map();
 const dmat = new THREE.MeshStandardMaterial({color: 0x9fb4cc, metalness: 0.05, roughness: 0.7});
+const clipGeo = new THREE.OctahedronGeometry(7);
+const clipMat = new THREE.MeshBasicMaterial({color: 0xffb020, transparent: true, opacity: 0.9, depthTest: false});
 const ghostBoxMat = new THREE.MeshBasicMaterial({color: 0x7cc4ff, transparent: true, opacity: 0.35, depthWrite: false});
 const ghostMeshMat = new THREE.MeshStandardMaterial({color: 0x9fb4cc, transparent: true, opacity: 0.55, depthWrite: false});
 function dItem(key){
@@ -445,7 +450,7 @@ function geomFor(key){
       const bc = g.boundingBox.getCenter(new THREE.Vector3());
       g.translate(-bc.x, -g.boundingBox.min.y, -bc.z);
       return g;
-    })().then(g => { geomReady.set(key, g); if (state.tab === "dungeon") updateGhost(); return g; }).catch(() => null));
+    })().then(g => { geomReady.set(key, g); if (state.tab === "dungeon"){ updateGhost(); if (key === CLIP_KEY) renderDungeon(); } return g; }).catch(() => null));
   }
   return geomCache.get(key);
 }
@@ -454,6 +459,7 @@ async function renderDungeon(){
   if (!dgrp){ dgrp = new THREE.Group(); scene.add(dgrp); }
   dgrp.clear();
   if (!dcur){ renderNeeds(); return; }
+  geomFor(CLIP_KEY);
   const jobs = [];
   for (const [k, pl] of Object.entries(dcur.cells)){
     const [x, z] = key2rc(k);
@@ -480,7 +486,41 @@ async function renderDungeon(){
     m.position.set(wx, 0, wz);
     dgrp.add(m);
   }
+  const {spots} = dungeonStats();
+  const tops = new Map();
+  for (const {g, pl, x, z} of built){
+    if (!g || !dItem(pl.k)) continue;
+    g.computeBoundingBox();
+    tops.set(x + "," + z, g.boundingBox.max.y);
+  }
+  clipMeshes.length = 0;
+  const cg = geomReady.get(CLIP_KEY);
+  let clipLong = "x";
+  if (cg){
+    cg.computeBoundingBox();
+    const csz = cg.boundingBox.getSize(new THREE.Vector3());
+    clipLong = csz.x >= csz.z ? "x" : "z";
+  }
+  const cgeo = cg || clipGeo;
+  for (const s of spots){
+    const m = new THREE.Mesh(cgeo, clipMat);
+    const h = Math.min(tops.get(s.a) ?? 8, tops.get(s.b) ?? 8);
+    m.position.set(s.x, Math.max(3, h * 0.5), s.z);
+    if (cg && s.nd !== clipLong) m.rotation.y = Math.PI / 2;
+    m.renderOrder = 999;
+    m.visible = showClips;
+    dgrp.add(m);
+    clipMeshes.push(m);
+  }
   renderNeeds();
+}
+const LOCK_TAGS = ["openlock", "dragonlock", "dragonbite", "infinitylock", "magnetic"];
+const TILEISH = ["tile", "floor", "wall", "door", "base"];
+function joinable(it){
+  if (!it) return false;
+  if (it.t.includes("openlock")) return true;
+  if (!TILEISH.includes(it.k)) return false;
+  return !it.t.some(t => LOCK_TAGS.includes(t));
 }
 function dungeonStats(){
   const need = new Map(), occ = new Map();
@@ -489,25 +529,38 @@ function dungeonStats(){
     const it = dItem(pl.k);
     const fp = rotFP(it ? fpOf2(it) : [1, 1], pl.r);
     const [x, z] = key2rc(k);
-    for (const c of covers(x, z, fp)) if (!occ.has(c)) occ.set(c, {pl, it});
+    for (const c of covers(x, z, fp)) if (!occ.has(c)) occ.set(c, {pl, it, ak: k});
   }
-  let clips = 0;
+  const pairMid = new Map();
   for (const [c, a] of occ){
     const [x, z] = key2rc(c);
-    for (const n of [(x + 1) + "," + z, x + "," + (z + 1)]){
-      const b = occ.get(n);
-      if (!b || b.pl === a.pl) continue;
-      if (a.it && b.it && a.it.t.includes("openlock") && b.it.t.includes("openlock")) clips++;
+    for (const [nk, nrm] of [[(x + 1) + "," + z, "x"], [x + "," + (z + 1), "z"]]){
+      const b = occ.get(nk);
+      if (!b || b.ak === a.ak) continue;
+      if (!joinable(a.it) || !joinable(b.it)) continue;
+      const id = a.ak < b.ak ? a.ak + "|" + b.ak : b.ak + "|" + a.ak;
+      const [nx, nz] = key2rc(nk);
+      const mx = (x + nx + 1) / 2, mz = (z + nz + 1) / 2;
+      const s = pairMid.get(id);
+      if (s){ s.sx += mx; s.sz += mz; s.n++; }
+      else pairMid.set(id, {sx: mx, sz: mz, n: 1, nd: nrm});
     }
   }
-  return {need, clips};
+  let clips = 0;
+  const spots = [];
+  for (const [id, s] of pairMid){
+    const [a, b] = id.split("|");
+    spots.push({x: (s.sx / s.n - DGRID / 2) * DU, z: (s.sz / s.n - DGRID / 2) * DU, a, b, nd: s.nd});
+    clips++;
+  }
+  return {need, clips, spots};
 }
 function renderNeeds(){
   const sum = $("needsSum"), el = $("needs");
   if (!dcur || !Object.keys(dcur.cells).length){
-    sum.textContent = "empty";
-    el.innerHTML = "<div class='nh'>pick a brush, click the grid</div>"; return;
+    $("needsWin").hidden = true; return;
   }
+  $("needsWin").hidden = false;
   const {need, clips} = dungeonStats();
   let have = 0, miss = 0;
   const rows = [...need.entries()].map(([k, n]) => {
@@ -686,6 +739,12 @@ $("needsHead").onclick = () => {
   const w = $("needsWin");
   w.classList.toggle("closed");
   $("needsTog").textContent = w.classList.contains("closed") ? "+" : "–";
+};
+$("clipTog").onclick = e => {
+  e.stopPropagation();
+  showClips = !showClips;
+  $("clipTog").classList.toggle("off", !showClips);
+  clipMeshes.forEach(m => m.visible = showClips);
 };
 $("dnew").onclick = () => {
   if (dirty && dcur && !confirm("Discard unsaved changes?")) return;

@@ -5,7 +5,7 @@ Two tabs over one 3D viewer:
 - **Model viewer** — every model: collection pills, kind, connector, footprint, size, favorites and owned filters.
 - **Inventory** — select any model, set how many you physically printed with the −/+ stepper in the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json` (API: `GET/POST /api/inventory`, zero removes). Ready for the designer to compute `need − have`.
 Later: dungeon designer.
-- **Dungeon** — third tab: 32×32 1-inch grid, full model filters in the left panel, click any tree row to load the brush, semi-transparent model ghost under the cursor (red = blocked), left-click paints, right-click deletes, R rotates, overlapping placements refused. Layouts save server-side in `~/Dungeons&Dragons/dungeons/<id>/design.json` (`GET/POST/DELETE /api/dungeons`). Pieces list lives in a collapsible top-right overlay: need vs inventory with missing highlighted, plus an OpenLock clip estimate.
+- **Dungeon** — third tab: 32×32 1-inch grid, full model filters in the left panel, click any tree row to load the brush, semi-transparent model ghost under the cursor (red = blocked), left-click paints, right-click deletes, R rotates, overlapping placements refused. Layouts save server-side in `~/Dungeons&Dragons/dungeons/<id>/design.json` (`GET/POST/DELETE /api/dungeons`). Pieces list lives in a collapsible top-right overlay: need vs inventory with missing highlighted, OpenLock clip estimate with in-scene clip markers (toggleable, shaped like real `OpenLOCK_Clip_v5.4`).
 
 ## Stack (deliberately boring)
 - Frontend: static HTML + vanilla JS, Three.js via CDN importmap (pinned 0.160.0). No npm, no build.
