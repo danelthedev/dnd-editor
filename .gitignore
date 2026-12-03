@@ -1,0 +1,13 @@
+# runtime / generated — recreated on start
+.pid
+server.log
+index.json
+__pycache__/
+*.pyc
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
