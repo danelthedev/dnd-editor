@@ -34,6 +34,7 @@ PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
 CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
 os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+INV = os.path.join(HERE, "inventory.json")
 
 
 def _load_custom(cid):
@@ -47,6 +48,23 @@ def _load_custom(cid):
         pass
     return None
 
+def _load_inv():
+    try:
+        with open(INV) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            return {k: v for k, v in d.items()
+                    if isinstance(k, str) and isinstance(v, int) and v > 0}
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def _save_inv(inv):
+    tmp = INV + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(inv, fh)
+    os.replace(tmp, INV)
 
 def _valid_custom(d):
     if not isinstance(d, dict):
@@ -130,6 +148,8 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return self.wfile.write(msg)
             return self._send_file(idx)
+        if p == "/api/inventory":
+            return self._send(json.dumps({"counts": _load_inv()}).encode(), "application/json")
         if p == "/api/customs":
             out = []
             try:
@@ -187,6 +207,39 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/inventory":
+            d = self._read_json()
+            if not isinstance(d, dict) or not isinstance(d.get("key"), str):
+                return self.send_error(400)
+            key = d["key"]
+            if not key or len(key) > 600 or ".." in key.split("/"):
+                return self.send_error(400)
+            inv = _load_inv()
+            if "count" in d:
+                try:
+                    count = int(d["count"])
+                except (TypeError, ValueError):
+                    return self.send_error(400)
+            elif "delta" in d:
+                try:
+                    count = inv.get(key, 0) + int(d["delta"])
+                except (TypeError, ValueError):
+                    return self.send_error(400)
+            else:
+                return self.send_error(400)
+            count = max(0, min(9999, count))
+            if count:
+                inv[key] = count
+            else:
+                inv.pop(key, None)
+            if len(inv) > 20000:
+                return self.send_error(400)
+            try:
+                _save_inv(inv)
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps({"key": key, "count": count}).encode(),
+                              "application/json")
         if u.path != "/api/customs":
             return self.send_error(404)
         d = self._read_json()

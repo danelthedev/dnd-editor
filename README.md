@@ -2,8 +2,9 @@
 
 Two tabs over one 3D viewer:
 - **Tile editor** — tiles only: type/connector/footprint filters + the custom tile builder.
-- **Model viewer** — every model: collection pills, kind, connector, footprint, size and favorites filters.
-Later: piece manager, dungeon designer.
+- **Model viewer** — every model: collection pills, kind, connector, footprint, size, favorites and owned filters.
+- **Inventory** — select any model, set how many you physically printed with the −/+ stepper in the bottom bar. Owned rows show a green `×N` badge. Counts persist server-side in `inventory.json` (API: `GET/POST /api/inventory`, zero removes). Ready for the designer to compute `need − have`.
+Later: dungeon designer.
 
 ## Stack (deliberately boring)
 - Frontend: static HTML + vanilla JS, Three.js via CDN importmap (pinned 0.160.0). No npm, no build.

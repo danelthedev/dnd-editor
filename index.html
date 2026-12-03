@@ -97,6 +97,17 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 #preview{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#0e1013}
 #preview img{max-width:95%;max-height:95%}
 #load{position:absolute;top:10px;left:12px;color:var(--acc);font-size:12px;display:none}
+#meta{display:flex;gap:6px;align-items:center;padding:6px 10px;border-top:1px solid var(--line);font-size:12px;color:var(--dim)}
+#meta #mname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+#meta button{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:3px 10px;cursor:pointer;font-size:14px}
+#meta button:hover{border-color:var(--acc);color:var(--acc)}
+#mcount{width:64px;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 6px;text-align:center}
+#mcount::-webkit-outer-spin-button,#mcount::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#mcount{-moz-appearance:textfield;appearance:textfield}
+.f .inv{position:absolute;right:6px;top:4px;color:#8fd18f;font-size:11px;white-space:nowrap}
+#tree .f:has(.inv) .nm{padding-right:44px}
+#invonly,#invonly2{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
+#invonly.on,#invonly2.on{color:#0b0e11;background:#8fd18f;border-color:#8fd18f}
 </style>
 </head>
 <body>
@@ -109,6 +120,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
     <div id="tileFilters">
     <input id="q" type="search" placeholder="filter: name…" autocomplete="off">
     <button id="favonly" title="show favorites only">★ Favorites</button>
+    <button id="invonly" title="show owned only">📦 Owned</button>
     <button id="cnew" title="compose base + floor + optional wall">＋ Custom tile</button>
     <div id="typeseg">
       <button data-type="all" class="on">All</button>
@@ -132,6 +144,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
         <select id="mfpy" title="Y size"><option value="all">Any Y</option></select>
       </div>
       <button id="favonly2" title="show favorites only">★ Favorites</button>
+      <button id="invonly2" title="show owned only">📦 Owned</button>
     </div>
     <div id="stats">loading…</div>
   </div>
@@ -139,6 +152,7 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 </div>
 <div id="right">
   <div id="view"><div id="load">loading…</div><div id="preview"></div></div>
+  <div id="meta"><span id="mname">select a model…</span><span style="flex:1"></span><button id="mminus" title="one fewer">−</button><input id="mcount" type="number" min="0" max="9999" value="0"><button id="mplus" title="one more">＋</button></div>
 </div>
 <div id="cmodal"><div id="cbox">
 <h3 id="cmodaltitle">New custom tile</h3>

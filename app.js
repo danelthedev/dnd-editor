@@ -5,7 +5,7 @@ import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 const $ = id => document.getElementById(id);
 const state = { items: [], q: "", tab: "tiles", type: "all", ol: "all", ol2: "all",
   fx: "all", fy: "all", mfx: "all", mfy: "all", col: "all",
-  favOnly: false };
+  favOnly: false, invOnly: false };
 const COL_LABEL = {all: "All", tiles: "Tiles", miniatures: "Minis", scatter: "Scatter",
   buildings: "Buildings", boats: "Boats", landscapes: "Landscapes",
   dungeonsticks: "Dungeon sticks", places_of_power: "Places of power",
@@ -15,6 +15,39 @@ function curFy(){ return state.tab === "tiles" ? state.fy : state.mfy; }
 let favs = new Set();
 try { favs = new Set(JSON.parse(localStorage.getItem("dndedit:favs") || "[]")); } catch (e) {}
 function saveFavs(){ try { localStorage.setItem("dndedit:favs", JSON.stringify([...favs])); } catch (e) {} }
+let inv = {};
+function invKey(it){ return it.r + "/" + it.p; }
+function invCount(it){ return inv[invKey(it)] | 0; }
+function invBadge(f){ const n = inv[invKey(f)] | 0; return n ? `<span class="inv">×${n}</span>` : ""; }
+async function apiSetInv(key, count){
+  const r = await fetch("/api/inventory", {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify({key, count})});
+  if (!r.ok) throw new Error("save failed (" + r.status + ")");
+  const d = await r.json();
+  if (d.count > 0) inv[key] = d.count; else delete inv[key];
+}
+fetch("/api/inventory").then(r => r.json()).then(d => { inv = d.counts || {}; render(); }).catch(() => {});
+let sel = null;
+function updateMeta(it){
+  sel = it || null;
+  if (!it){ $("mname").textContent = "select a model…"; $("mcount").value = 0; return; }
+  $("mname").textContent = `${it._label || it.n} · ${fmt(it.s)}`;
+  $("mcount").value = invCount(it);
+}
+async function setSelCount(n){
+  if (!sel) return;
+  n = Math.max(0, Math.min(9999, Math.round(+n) || 0));
+  $("mcount").value = n;
+  try { await apiSetInv(invKey(sel), n); }
+  catch (e){ $("mname").textContent = "save failed — is the server running?"; return; }
+  render();
+  const btn = document.querySelector(`#tree .f[data-p="${CSS.escape(sel.p)}"]`);
+  if (btn) btn.classList.add("sel");
+  updateMeta(sel);
+}
+$("mminus").onclick = () => setSelCount((+$("mcount").value || 0) - 1);
+$("mplus").onclick = () => setSelCount((+$("mcount").value || 0) + 1);
+$("mcount").onchange = e => setSelCount(e.target.value);
 let customs = [];
 async function apiListCustoms(){
   const r = await fetch("/api/customs");
@@ -157,6 +190,7 @@ function inTab(it){
 function passNoFp(it){
   if (!inTab(it)) return false;
   if (state.favOnly && !favs.has(keyOf(it))) return false;
+  if (state.invOnly && !(inv[invKey(it)] > 0)) return false;
   if (state.q && !(it.n.toLowerCase().includes(state.q) || it.p.toLowerCase().includes(state.q))) return false;
   const ol = state.tab === "tiles" ? state.ol : state.ol2;
   const hasOl = it.t.includes("openlock"), unsup = it.t.includes("unsupported");
@@ -203,6 +237,7 @@ function pick(it){
   } else {
     showInfo(`${it.n} — ${fmt(it.s)} · no 3D preview for ${it.e || "this type"}`);
   }
+  updateMeta(it);
 }
 function render(){
   const base = state.items.concat(customItems()).filter(passNoFp);
@@ -229,14 +264,15 @@ function render(){
       h += `<details data-path="${esc(full)}"${prefix ? "" : " open"}><summary>${esc(d)}</summary>${html(node[d], full)}</details>`;
     }
     for (const f of files)
-      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span>${nameHTML(f)}${f.e === "custom" ? `<span class="dl" data-g="${f._cid}" title="download STL">⤓</span><span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
+      h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span>${invBadge(f)}${nameHTML(f)}${f.e === "custom" ? `<span class="dl" data-g="${f._cid}" title="download STL">⤓</span><span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
     return h;
   }
   const open = new Set([...$("tree").querySelectorAll("details[open]")].map(d => d.dataset.path));
   $("tree").innerHTML = html(root, "") || "<div style='color:var(--dim)'>no match</div>";
   $("tree").querySelectorAll("details").forEach(d => { if (open.has(d.dataset.path)) d.open = true; });
   const scope = state.items.concat(customItems()).filter(inTab).length;
-  $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size}`;
+  const _ou = Object.values(inv).reduce((a, b) => a + b, 0);
+  $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size} · 📦 ${_ou.toLocaleString()} pcs (${Object.keys(inv).length.toLocaleString()} types)`;
   $("tree").querySelectorAll(".f").forEach(b => b.onclick = e => {
     const dl = e.target.closest(".dl");
     if (dl){
@@ -281,6 +317,12 @@ function render(){
     $("favonly2").classList.toggle("on", state.favOnly);
     render(); });
 }
+["invonly", "invonly2"].forEach(id => $(id).onclick = () => {
+  state.invOnly = !state.invOnly;
+  $("invonly").classList.toggle("on", state.invOnly);
+  $("invonly2").classList.toggle("on", state.invOnly);
+  render();
+});
 let deb = 0;
 $("q").oninput = e => { clearTimeout(deb);
   deb = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); render(); }, 150); };
@@ -380,7 +422,7 @@ function pillsOf(it){
 }
 function nameHTML(it){
   const pills = (it._pills || []).map(t => `<i>${escA(t)}</i>`).join("");
-  return `<span class="nm">${escA(it._label || it.n)}<span class="s">${fmt(it.s)}</span></span><span class="tags">${pills}</span>`;
+  return `<span class="nm">${escA(it._label || it.n)}</span><span class="tags">${pills}</span>`;
 }
 const escA = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 function resolveItem(q){

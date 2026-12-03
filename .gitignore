@@ -2,6 +2,7 @@
 .pid
 server.log
 index.json
+inventory.json
 __pycache__/
 *.pyc
 
