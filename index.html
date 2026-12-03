@@ -5,35 +5,93 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>dnd-editor — content viewer</title>
 <style>
-:root{--bg:#14161a;--panel:#1d2026;--line:#2c313a;--txt:#d7dbe0;--dim:#8b93a1;--acc:#7cc4ff}
+:root{color-scheme:dark;--bg:#14161a;--panel:#1d2026;--line:#2c313a;--txt:#d7dbe0;--dim:#8b93a1;--acc:#7cc4ff}
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;display:flex}
 #left{width:340px;min-width:280px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+#tabs{display:flex;border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:9px 6px;cursor:pointer;font-size:13px}
+#tabs button.on{color:var(--acc);border-bottom-color:var(--acc);background:#191d23}
 #controls{padding:10px;border-bottom:1px solid var(--line);display:grid;gap:8px}
+#tileFilters,#modelFilters{display:grid;gap:8px}
+#tileFilters[hidden],#modelFilters[hidden]{display:none!important}
+#tileFilters:empty{display:none}
+*{scrollbar-width:thin;scrollbar-color:#39404d #14161a}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#14161a}
+::-webkit-scrollbar-thumb{background:#39404d;border-radius:6px;border:2px solid #14161a}
+::-webkit-scrollbar-thumb:hover{background:#4a5262}
+::-webkit-scrollbar-corner{background:#14161a}
 #controls input,#controls select{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
-#sortseg,#typeseg{display:flex;gap:6px;flex-wrap:wrap}
-#fp2{display:flex;gap:6px}
-#fp2 select{flex:1;min-width:0}
-#sortseg button,#typeseg button{flex:1;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:6px 4px;cursor:pointer;font-size:13px}
-#sortseg button.on,#typeseg button.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
-#favonly{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:4px 10px;cursor:pointer;font-size:12px;justify-self:start}
-#favonly.on{color:#0b0e11;background:#ffd76a;border-color:#ffd76a}
-#tree .st{color:var(--dim);margin-right:5px;cursor:pointer}
+#typeseg{display:flex;gap:6px;flex-wrap:wrap}
+#fp2,#fp3,#cfilt{display:flex;gap:6px}
+#fp2 select,#fp3 select,#cfilt select{flex:1;min-width:0}
+#colseg{display:flex;gap:4px;flex-wrap:wrap}
+#colseg button{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:14px;padding:3px 9px;cursor:pointer;font-size:12px}
+#colseg button.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
+#typeseg button{flex:1;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:6px;padding:6px 4px;cursor:pointer;font-size:13px}
+#typeseg button.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
+#favonly{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
+#favonly.on,#favonly2.on{color:#0b0e11;background:#ffd76a;border-color:#ffd76a}
+#favonly2{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
+#tree .st{position:absolute;left:5px;top:4px;color:var(--dim);cursor:pointer}
 #tree .st.on{color:#ffd76a}
+#tree .f .nm{padding-left:18px}
+#tree .f:has(.del) .nm{padding-right:58px}
+#tree .f:has(.del) .tags{padding-right:54px}
+#tree .del{position:absolute;top:4px;right:4px;color:var(--dim);cursor:pointer}
+#tree .del:hover{color:#ff7c7c}
+#tree .edit{position:absolute;top:4px;right:22px;color:var(--dim);cursor:pointer}
+#tree .dl{position:absolute;top:4px;right:40px;color:var(--dim);cursor:pointer}
+#tree .dl:hover{color:var(--acc)}
+#tree .edit:hover{color:var(--acc)}
+#cmodal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+#cmodal.open{display:flex}
+#cbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(560px,94vw);max-height:92vh;overflow:auto;display:grid;gap:10px}
+#cbox h3{margin:0;font-size:15px}
+#cbox label{display:grid;gap:4px;font-size:12px;color:var(--dim)}
+#cbox input,#cbox select{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%}
+#cbox select option,#cfilt select option{background:#111418;color:var(--txt)}
+#cbox .row{display:flex;gap:8px;justify-content:flex-end}
+#cbox .row button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 14px;cursor:pointer}
+#cbox #csave{border-color:var(--acc);color:var(--acc)}
+#cmsg{font-size:12px;color:var(--dim);min-height:2.2em;white-space:pre-line}
+#cmsg.bad{color:#ff9c9c}
+#cmsg.ok{color:#8fd18f}
+#cnew{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:9px 10px;cursor:pointer;font-size:13px}
+#cprev{height:260px;position:relative;background:#0e1013;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+#cprev canvas{display:block;width:100%!important;height:100%!important}
+#cadj{display:grid;gap:6px}
+#cadj .arow{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--dim);background:#111418;border:1px solid var(--line);border-radius:6px;padding:4px 8px;flex-wrap:wrap}
+#cadj .arow span:first-child{flex:1;min-width:120px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#cadj .arow label{display:flex;gap:4px;align-items:center}
+#cadj .arow input{width:56px;background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:3px 5px}
+#cadj .arow input::-webkit-outer-spin-button,#cadj .arow input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+#cadj .arow input[type=number]{-moz-appearance:textfield;appearance:textfield}
+#cadj .arow select{background:#0b0e11;color:var(--txt);border:1px solid var(--line);border-radius:4px;padding:3px 4px}
+.tags i{font-style:normal;font-size:10px;line-height:1.6;color:var(--dim);background:#0b0e11;border:1px solid var(--line);border-radius:8px;padding:0 6px;white-space:nowrap}
+.tags i:first-child{color:var(--acc)}
+.picklist div .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picklist div .tags{display:flex;justify-content:flex-end;gap:3px;margin-top:1px}
+.pickrow{display:flex;gap:4px}
+#cbox .pickrow input{flex:1;min-width:0;width:auto}
+.pickrow button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 10px;cursor:pointer}
+.picklist{max-height:220px;overflow:auto;background:#0b0e11;border:1px solid var(--line);border-radius:6px;margin-top:4px}
+.picklist div{padding:5px 8px;cursor:pointer;font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.picklist div:hover{background:#2a2f37}
+.picklist .more{color:var(--dim);cursor:default}
 #stats{color:var(--dim);font-size:12px}
 #tree{overflow:auto;flex:1;padding:6px 8px 20px;font-size:13px}
 #tree details{margin-left:12px}
 #tree summary{cursor:pointer;color:var(--dim);padding:2px 0}
 #tree summary:hover{color:var(--txt)}
-#tree .f{display:block;width:100%;text-align:left;background:none;border:0;color:var(--txt);padding:2px 4px;border-radius:4px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tree .f{display:block;width:100%;text-align:left;background:none;border:0;color:var(--txt);padding:3px 4px;border-radius:4px;cursor:pointer;position:relative}
+#tree .f .nm{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+#tree .f .tags{display:flex;justify-content:flex-end;gap:3px;flex-wrap:wrap;margin-top:1px}
 #tree .f:hover{background:#2a2f37}
 #tree .f.sel{background:#2f3d4d;color:var(--acc)}
 #tree .s{color:var(--dim);font-size:11px;margin-left:6px}
 #right{flex:1;display:flex;flex-direction:column;min-width:0}
-#bar{padding:8px 12px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#bar button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
-#bar button.on{border-color:var(--acc);color:var(--acc)}
-#info{color:var(--dim);font-size:12px}
 #view{flex:1;position:relative;min-height:0}
 #view canvas{display:block;width:100%;height:100%}
 #preview{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#0e1013}
@@ -43,9 +101,15 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
 </head>
 <body>
 <div id="left">
+  <div id="tabs">
+    <button id="tab-tiles" class="on">Tile editor</button>
+    <button id="tab-models">Model viewer</button>
+  </div>
   <div id="controls">
+    <div id="tileFilters">
     <input id="q" type="search" placeholder="filter: name…" autocomplete="off">
     <button id="favonly" title="show favorites only">★ Favorites</button>
+    <button id="cnew" title="compose base + floor + optional wall">＋ Custom tile</button>
     <div id="typeseg">
       <button data-type="all" class="on">All</button>
       <button data-type="floor" title="floors">Floors</button>
@@ -59,24 +123,48 @@ body{background:var(--bg);color:var(--txt);font:14px/1.4 system-ui,sans-serif;di
       <select id="fpx" title="X size"><option value="all">Any X</option></select>
       <select id="fpy" title="Y size"><option value="all">Any Y</option></select>
     </div>
-    <div id="sortseg">
-      <button data-sort="name" class="on" title="name A–Z">A–Z</button>
-      <button data-sort="size-desc" title="biggest first">Big ↓</button>
-      <button data-sort="size-asc" title="smallest first">Small ↑</button>
+    </div>
+    <div id="modelFilters" hidden>
+      <div id="colseg"></div>
+      <select id="olsel2" title="connector"></select>
+      <div id="fp3">
+        <select id="mfpx" title="X size"><option value="all">Any X</option></select>
+        <select id="mfpy" title="Y size"><option value="all">Any Y</option></select>
+      </div>
+      <button id="favonly2" title="show favorites only">★ Favorites</button>
     </div>
     <div id="stats">loading…</div>
   </div>
   <div id="tree"></div>
 </div>
 <div id="right">
-  <div id="bar">
-    <button id="b-wire">wireframe</button>
-    <button id="b-rot">rotate</button>
-    <button id="b-reset">reset view</button>
-    <span id="info">pick a model</span>
-  </div>
   <div id="view"><div id="load">loading…</div><div id="preview"></div></div>
 </div>
+<div id="cmodal"><div id="cbox">
+<h3 id="cmodaltitle">New custom tile</h3>
+<div id="cprev" title="stacked preview: base + floor + extra"></div>
+<div id="cfilt" title="limit dropdown options">
+      <select id="ccon"><option value="all">Any lock</option></select>
+      <select id="cfx"><option value="all">Any X</option></select>
+      <select id="cfy"><option value="all">Any Y</option></select>
+    </div>
+<label>Name <input id="cname" placeholder="e.g. 2x2 guard room" autocomplete="off"></label>
+<label>Base — required
+      <div class="pickrow"><input id="cbase" placeholder="pick a base…" autocomplete="off"><button type="button" data-pick="cbase" title="browse options">▾</button></div>
+      <div class="picklist" id="lb-base" hidden></div>
+    </label>
+    <label>Floor top (no base), same footprint — required
+      <div class="pickrow"><input id="cfloor" placeholder="pick a floor…" autocomplete="off"><button type="button" data-pick="cfloor" title="browse options">▾</button></div>
+      <div class="picklist" id="lb-floor" hidden></div>
+    </label>
+    <label>Wall / corner / extra, same size — optional
+      <div class="pickrow"><input id="cextra" placeholder="pick a wall…" autocomplete="off"><button type="button" data-pick="cextra" title="browse options">▾</button></div>
+      <div class="picklist" id="lb-extra" hidden></div>
+    </label>
+<div id="cadj"></div>
+<div id="cmsg"></div>
+<div class="row"><button id="ccancel">Cancel</button><button id="csave">Save tile</button></div>
+</div></div>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js",
 "three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}

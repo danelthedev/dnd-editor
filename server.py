@@ -1,14 +1,66 @@
 #!/usr/bin/env python3
 """Phase-1 viewer server (stdlib only). Serves UI + index + tile files."""
 import http.server
+import json
 import os
+import re
 import shutil
 import sys
 import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TILES = os.path.realpath("/home/danel/Dungeons&Dragons/tiles")
+BASE_DIR = "/home/danel/Dungeons&Dragons"
+ROOTS = {r: os.path.realpath(os.path.join(BASE_DIR, r)) for r in
+         ["tiles", "miniatures", "scatter", "buildings", "boats", "landscapes",
+          "dungeonsticks", "places_of_power", "magnetic_wall_hangings", "tools"]}
+TILES = ROOTS["tiles"]
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
+CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
+os.makedirs(CUSTOM, exist_ok=True)
+CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+
+
+def _load_custom(cid):
+    p = os.path.join(CUSTOM, cid, "tile.json")
+    try:
+        with open(p) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict) and isinstance(d.get("parts"), list):
+            return d
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _valid_custom(d):
+    if not isinstance(d, dict):
+        return None
+    name = d.get("name")
+    fp = d.get("fp")
+    parts = d.get("parts")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        return None
+    if (not isinstance(fp, list) or len(fp) != 2 or
+            not all(isinstance(v, (int, float)) for v in fp)):
+        return None
+    if not isinstance(parts, list) or not 1 <= len(parts) <= 50:
+        return None
+    clean = []
+    for r in parts:
+        if not isinstance(r, dict):
+            return None
+        p, role = r.get("p"), r.get("role")
+        if not isinstance(p, str) or not p or len(p) > 500 or p.startswith("/") or ".." in p.split("/"):
+            return None
+        o = r.get("o", [0, 0, 0])
+        ry = r.get("ry", 0)
+        if (not isinstance(o, list) or len(o) != 3 or
+                not all(isinstance(v, (int, float)) for v in o) or
+                not isinstance(ry, (int, float))):
+            return None
+        clean.append({"p": p, "role": str(role)[:20] if isinstance(role, str) else "extra",
+                      "o": [float(v) for v in o], "ry": float(ry)})
+    return {"name": name.strip(), "fp": [float(v) for v in fp], "parts": clean}
 
 MIME = {".html": "text/html", ".js": "text/javascript", ".json": "application/json",
         ".stl": "model/stl", ".png": "image/png", ".jpg": "image/jpeg",
@@ -57,6 +109,39 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.end_headers()
                 return self.wfile.write(msg)
             return self._send_file(idx)
+        if p == "/api/customs":
+            out = []
+            try:
+                names = sorted(os.listdir(CUSTOM))
+            except OSError:
+                names = []
+            for cid in names:
+                if not CID.match(cid):
+                    continue
+                d = _load_custom(cid)
+                if d is not None:
+                    d["id"] = cid
+                    d["hasStl"] = os.path.isfile(os.path.join(CUSTOM, cid, "tile.stl"))
+                    out.append(d)
+            return self._send(json.dumps({"customs": out}).encode(), "application/json")
+        if p.startswith("/api/customs/") and p.endswith("/stl"):
+            cid = urllib.parse.unquote(p[len("/api/customs/"):-len("/stl")].strip("/"))
+            if not CID.match(cid):
+                return self.send_error(400)
+            f = os.path.realpath(os.path.join(CUSTOM, cid, "tile.stl"))
+            if not f.startswith(CUSTOM + os.sep) or not os.path.isfile(f):
+                return self.send_error(404)
+            return self._send_file(f)
+        if p.startswith("/src/"):
+            rest = urllib.parse.unquote(p[len("/src/"):])
+            root, _, rel = rest.partition("/")
+            rdir = ROOTS.get(root)
+            if rdir is None or not rel:
+                return self.send_error(404)
+            ap = os.path.realpath(os.path.join(rdir, rel))
+            if not ap.startswith(rdir + os.sep) or os.path.isdir(ap):
+                return self.send_error(403)
+            return self._send_file(ap)
         if p.startswith("/tiles/"):
             rel = urllib.parse.unquote(p[len("/tiles/"):])
             ap = os.path.realpath(os.path.join(TILES, rel))
@@ -66,6 +151,110 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_error(404)
             return self._send_file(ap)
         return self.send_error(404)
+
+    def _read_json(self, limit=1 << 20):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if n <= 0 or n > limit:
+            return None
+        try:
+            return json.loads(self.rfile.read(n))
+        except (ValueError, OSError):
+            return None
+
+    def do_POST(self):
+        u = urllib.parse.urlparse(self.path)
+        if u.path != "/api/customs":
+            return self.send_error(404)
+        d = self._read_json()
+        if d is None:
+            return self.send_error(400)
+        cid = d.get("id") or ""
+        if not isinstance(cid, str) or not CID.match(cid):
+            import time as _t
+            cid = "c%x" % int(_t.time() * 1000)
+        clean = _valid_custom(d)
+        if clean is None:
+            return self.send_error(400)
+        clean["id"] = cid
+        dest = os.path.join(CUSTOM, cid)
+        try:
+            os.makedirs(dest, exist_ok=True)
+            tmp = os.path.join(dest, "tile.json.tmp")
+            with open(tmp, "w") as fh:
+                json.dump(clean, fh)
+            os.replace(tmp, os.path.join(dest, "tile.json"))
+        except OSError:
+            return self.send_error(500)
+        return self._send(json.dumps({"ok": True, "id": cid}).encode(), "application/json")
+
+    def do_DELETE(self):
+        u = urllib.parse.urlparse(self.path)
+        if not u.path.startswith("/api/customs/"):
+            return self.send_error(404)
+        cid = urllib.parse.unquote(u.path[len("/api/customs/"):]).split("/")[0]
+        if not CID.match(cid):
+            return self.send_error(400)
+        target = os.path.realpath(os.path.join(CUSTOM, cid))
+        if not target.startswith(CUSTOM + os.sep) or target == CUSTOM:
+            return self.send_error(403)
+        try:
+            shutil.rmtree(target)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return self.send_error(500)
+        return self._send(b'{"ok": true}', "application/json")
+
+    def _read_bytes(self, limit=500 << 20):
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            return None
+        if n <= 0 or n > limit:
+            return None
+        try:
+            data = self.rfile.read(n)
+        except OSError:
+            return None
+        return data if len(data) == n else None
+
+    @staticmethod
+    def _looks_like_stl(data):
+        # binary STL: 80-byte header, uint32 triangle count, 50 bytes/triangle
+        import struct as _s
+        if len(data) < 84:
+            return False
+        try:
+            (count,) = _s.unpack_from("<I", data, 80)
+        except _s.error:
+            return False
+        return len(data) == 84 + count * 50
+
+    def do_PUT(self):
+        u = urllib.parse.urlparse(self.path)
+        if not (u.path.startswith("/api/customs/") and u.path.endswith("/stl")):
+            return self.send_error(404)
+        cid = urllib.parse.unquote(u.path[len("/api/customs/"):-len("/stl")].strip("/"))
+        if not CID.match(cid):
+            return self.send_error(400)
+        facedir = os.path.realpath(os.path.join(CUSTOM, cid))
+        if (not facedir.startswith(CUSTOM + os.sep) or facedir == CUSTOM
+                or not os.path.isfile(os.path.join(facedir, "tile.json"))):
+            return self.send_error(404)
+        data = self._read_bytes()
+        if data is None or not self._looks_like_stl(data):
+            return self.send_error(400)
+        try:
+            tmp = os.path.join(facedir, "tile.stl.tmp")
+            with open(tmp, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, os.path.join(facedir, "tile.stl"))
+        except OSError:
+            return self.send_error(500)
+        return self._send(b'{"ok": true}', "application/json")
 
     def log_message(self, *a):
         pass
