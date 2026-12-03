@@ -243,7 +243,7 @@ export function render(){
       }
       const n = countIn(sub);
       if (!n) continue;
-      h += `<details data-path="${esc(full)}"${prefix ? "" : " open"}><summary>${esc(label)}<span class="cnt">${n.toLocaleString()}</span></summary>${html(sub, full)}</details>`;
+      h += `<details data-path="${esc(full)}"><summary>${esc(label)}<span class="cnt">${n.toLocaleString()}</span></summary>${html(sub, full)}</details>`;
     }
     for (const f of files)
       h += `<button class="f" data-p="${esc(f.p)}" title="${esc(f.p)}"><span class="st${favs.has(f.p) ? " on" : ""}" data-s="${esc(f.p)}">${favs.has(f.p) ? "★" : "☆"}</span><span class="fbody">${nameHTML(f)}</span>${invCtl(f)}${f.e === "custom" ? `<span class="edit" data-e="${f._cid}" title="edit custom tile">✎</span><span class="del" data-d="${f._cid}" title="delete custom tile">✕</span>` : ""}</button>`;
