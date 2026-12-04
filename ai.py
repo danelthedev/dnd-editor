@@ -896,6 +896,13 @@ def generate_dungeon(prompt, st, current=None):
     if not tiles:
         return {"error": "; ".join(problems[:3]) if problems else "nothing composed",
                 "plan": plan}
+    # make sure the shell is one connected area before dressing it
+    _bridge_cells = {"%d,%d" % (t["x"], t["z"]): {"k": t["model"], "r": t.get("rot", 0)}
+                     for t in tiles}
+    _bridge(_bridge_cells, plan["theme"], log)
+    tiles = [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
+              "rot": v.get("r", 0), "name": v["k"].split("/")[-1]}
+             for k, v in _bridge_cells.items()]
     layout = {"name": plan["name"], "tiles": tiles, "standees": []}
     try:
         layout = _add_dressing(layout, plan)
@@ -1001,6 +1008,32 @@ def _add_dressing(layout, plan):
     return layout
 
 
+OPS_SYSTEM = """You edit a tabletop dungeon that already exists.
+
+Reply with JSON only:
+{"name": "<kept or improved name>", "ops": [ <operations, in order> ]}
+
+Operations (every rect is {x,z,w,h} in half-inch cells):
+ {"op":"add_room","rect":{"x":..,"z":..,"w":..,"h":..}}
+ {"op":"add_corridor","rect":{...}}
+ {"op":"remove","rect":{...}}
+ {"op":"add_divider","rect":{...}}
+ {"op":"add_props","count":<n>,"rect":{...}}
+ {"op":"add_minis","count":<n>,"rect":{...}}
+
+The message includes:
+- "map": a coarse grid, each character an 8x8 cell block ('#' built, '.' empty)
+- "bounds": [x0, z0, x1, z1] of everything built
+- "rooms": every connected area with its bounding box {room, x, z, w, h, cells},
+  numbered left to right, top to bottom. "The middle room" is the room whose
+  centre is closest to the bounds centre; "the east room" has the largest x.
+
+To extend a room, keep its box and grow it by 4-16 cells on the asked side: for
+example add_room with x = room.x + room.w, z = room.z, w = 12, h = room.h. Only
+add things where the map shows '.', never rebuild what exists, use multiples of 4
+cells and corridors 4 cells wide. Do exactly what the user asks."""
+
+
 def _coarse_map(cells, step=None):
     xs, zs = [], []
     for k in cells:
@@ -1043,6 +1076,223 @@ def _inside(cell_key, rect):
     return x0 <= x < x0 + w and z0 <= z < z0 + h
 
 
+def _walk_cells(cells):
+    """Walkable cells of the current board (walls excluded)."""
+    from mcp import layout as mplay
+    from mcp import storage as mstore
+
+    prepared, _sd, _u = mstore.layout_from_args(
+        {"name": "x",
+         "tiles": [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
+                    "rot": v.get("r", 0)} for k, v in cells.items()],
+         "standees": []})
+    roles, _d = mplay.cell_roles({"name": "x", "tiles": prepared, "standees": []})
+    return {c for c, r in roles.items() if r == "walk"}
+
+
+def _bridge(cells, theme, log, rounds=8, max_len=90):
+    """Guarantee the board is one connected area: floor a 4-wide path between the
+    two nearest areas, replacing whatever wall tiles stand in the way."""
+    from mcp import layout as mplay
+    from mcp import storage as mstore
+
+    floor_key = (mplay.find_model([theme, "floor", "2x2"])
+                 or mplay.find_model(["cut stone", "floor", "2x2"]))
+    if not floor_key:
+        return 0
+
+    def snapshot(cell_map):
+        prep, _sd, _u = mstore.layout_from_args(
+            {"name": "x",
+             "tiles": [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
+                        "rot": v.get("r", 0)} for k, v in cell_map.items()],
+             "standees": []})
+        roles, _d = mplay.cell_roles({"name": "x", "tiles": prep, "standees": []})
+        return prep, mplay.connectivity(roles)
+
+    total = 0
+    for _ in range(rounds):
+        prep, areas = snapshot(cells)
+        if len(areas) <= 1:
+            break
+        small, large = (areas[1], areas[0]) if len(areas[1]) <= len(areas[0]) else (areas[0], areas[1])
+        pair = None
+        for radius in range(1, max_len):
+            for (cx, cz) in small:
+                for dx in range(-radius, radius + 1):
+                    for dz in ((radius,) if abs(dx) == radius else (-radius, radius)):
+                        if (cx + dx, cz + dz) in large:
+                            pair = ((cx, cz), (cx + dx, cz + dz))
+                            break
+                    if pair:
+                        break
+                if pair:
+                    break
+            if pair:
+                break
+        if not pair:
+            log.append("no nearby area to join")
+            break
+        (ax, az), (bx, bz) = pair
+        path = {(x, az) for x in range(min(ax, bx), max(ax, bx) + 1)}
+        path |= {(bx, z) for z in range(min(az, bz), max(az, bz) + 1)}
+        want = set()
+        for (px, pz) in path:                    # widen to a 4-cell corridor
+            for dx in range(-1, 3):
+                for dz in range(-1, 3):
+                    want.add((px + dx, pz + dz))
+
+        removed = 0
+        for t in list(prep):
+            fp = t.get("fp") or [2, 2]
+            cells_t = {(t["x"] + dx, t["z"] + dz) for dx in range(fp[0]) for dz in range(fp[1])}
+            if cells_t & want:
+                cells.pop("%d,%d" % (t["x"], t["z"]), None)
+                removed += 1
+
+        added = 0
+        taken = set()
+        for t in snapshot(cells)[0]:
+            fp = t.get("fp") or [2, 2]
+            for dx in range(fp[0]):
+                for dz in range(fp[1]):
+                    taken.add((t["x"] + dx, t["z"] + dz))
+        xs = [c[0] for c in want]; zs = [c[1] for c in want]
+        for x in range(min(xs) // 4 * 4, max(xs) + 1, 4):
+            for z in range(min(zs) // 4 * 4, max(zs) + 1, 4):
+                block = {(x + dx, z + dz) for dx in range(4) for dz in range(4)}
+                if not (block & want) or (block & taken):
+                    continue
+                cells["%d,%d" % (x, z)] = {"k": floor_key, "r": 0}
+                taken |= block
+                added += 1
+        total += added
+        log.append("bridged areas: cleared %d, floored %d" % (removed, added))
+        if not added and not removed:
+            break
+    return total
+
+
+def _carve_doorway(cells, room_anchors, theme, log):
+    """Open the new room to the rest of the map by replacing a wall with floor.
+
+    A room composed on its own arrives with four walls; composing a corridor next
+    to it does not remove them. So: find the wall tile of the new room that faces
+    walkable floor outside it, delete it and drop a floor tile in its place.
+    """
+    from mcp import layout as mplay
+    from mcp import storage as mstore
+
+    floor_key = (mplay.find_model([theme, "floor", "2x2"])
+                 or mplay.find_model(["cut stone", "floor", "2x2"]))
+    if not floor_key:
+        return 0
+    prepared, _sd, _u = mstore.layout_from_args(
+        {"name": "x",
+         "tiles": [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
+                    "rot": v.get("r", 0)} for k, v in cells.items()],
+         "standees": []})
+    roles, _d = mplay.cell_roles({"name": "x", "tiles": prepared, "standees": []})
+
+    def fp_cells(t):
+        fp = t.get("fp") or [2, 2]
+        return [(t["x"] + dx, t["z"] + dz) for dx in range(fp[0]) for dz in range(fp[1])]
+
+    room_cells = set()
+    for t in prepared:
+        if "%d,%d" % (t["x"], t["z"]) in room_anchors:
+            room_cells |= set(fp_cells(t))
+    outside = {c for c, r in roles.items() if r == "walk"} - room_cells
+    if not outside:
+        return 0
+
+    cands = []
+    for t in prepared:
+        anchor = "%d,%d" % (t["x"], t["z"])
+        if anchor not in room_anchors:
+            continue
+        item = mlib.item_of("tiles/" + t["model"])
+        if not item or mlib.role_of(item) not in ("wall", "corner"):
+            continue
+        cells_t = fp_cells(t)
+        touch = [c for c in cells_t
+                 for nb in ((c[0] + 1, c[1]), (c[0] - 1, c[1]), (c[0], c[1] + 1), (c[0], c[1] - 1))
+                 if nb in outside]
+        if touch:
+            cands.append((len(touch), anchor))
+    if not cands:
+        return 0
+    cands.sort()
+    opened = 0
+    for _n, anchor in cands[:2]:
+        cells.pop(anchor, None)
+        cells[anchor] = {"k": floor_key, "r": 0}
+        opened += 1
+    log.append("opened %d doorway(s) into the new room" % opened)
+    return opened
+
+
+def _link_rects(cells, rect):
+    """Two 4-wide strips joining a new room to the nearest walkable cell."""
+    walk = _walk_cells(cells)
+    if not walk:
+        return []
+    cx, cz = rect["x"] + rect["w"] // 2, rect["z"] + rect["h"] // 2
+    wx, wz = min(walk, key=lambda c: (c[0] - cx) ** 2 + (c[1] - cz) ** 2)
+    if abs(wx - cx) + abs(wz - cz) > 48:
+        return []                                   # too far, do not snake everywhere
+    # nearest cells of the room towards that walkable cell
+    rx = rect["x"] + (0 if wx < cx else rect["w"] - 1)
+    rz = rect["z"] + (0 if wz < cz else rect["h"] - 1)
+    x0, x1 = sorted((rx, wx))
+    z0, z1 = sorted((rz, wz))
+    h = {"x": max(4, x0 - 2), "z": max(4, wz - 2), "w": max(4, x1 - x0 + 5), "h": 4}
+    v = {"x": max(4, wx - 2), "z": max(4, z0 - 2), "w": 4, "h": max(4, z1 - z0 + 5)}
+    return [h, v]
+
+
+def _merge_tiles(cells, new_tiles):
+    """Add tiles, replacing only wall pieces that stand where the new work goes."""
+    from mcp import storage as mstore
+
+    prepared, _sd, _u = mstore.layout_from_args(
+        {"name": "x",
+         "tiles": [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
+                    "rot": v.get("r", 0)} for k, v in cells.items()],
+         "standees": []})
+    owner = {}
+    for t in prepared:
+        fp = t.get("fp") or [2, 2]
+        for dx in range(fp[0]):
+            for dz in range(fp[1]):
+                owner[(t["x"] + dx, t["z"] + dz)] = "%d,%d" % (t["x"], t["z"])
+
+    def is_wall(key):
+        cell = cells.get(key)
+        if not cell:
+            return False
+        item = mlib.item_of("tiles/" + cell["k"])
+        return bool(item) and mlib.role_of(item) in ("wall", "corner")
+
+    added = 0
+    for t in new_tiles:
+        fp = t.get("fp") or [2, 2]
+        block = {(t["x"] + dx, t["z"] + dz) for dx in range(fp[0]) for dz in range(fp[1])}
+        hits = {owner[c] for c in block if c in owner}
+        if any(not is_wall(h) for h in hits):
+            continue                        # would land on floor: skip
+        for h in hits:                      # replace the wall that was there
+            cells.pop(h, None)
+        for c in block:
+            owner.pop(c, None)
+        key = "%d,%d" % (t["x"], t["z"])
+        cells[key] = {"k": t["model"], "r": t.get("rot", 0)}
+        for c in block:
+            owner[c] = key
+        added += 1
+    return added
+
+
 def _modify_dungeon(prompt, st, current, t0):
     """Apply the model's ops to the layout the editor currently has open."""
     from mcp import layout as mplay
@@ -1064,17 +1314,31 @@ def _modify_dungeon(prompt, st, current, t0):
                     "rot": v.get("r", 0)} for k, v in cells.items()],
          "standees": [{"model": s2["k"], "x": s2["x"], "z": s2["z"], "rot": s2.get("r", 0)}
                       for s2 in standees]})
+    # real rooms, so "the middle room" means something
+    roles, _detail = mplay.cell_roles({"name": name, "tiles": tiles, "standees": sds})
+    areas = mplay.connectivity(roles)
+    rooms = []
+    for area in areas[:12]:
+        if not area:
+            continue
+        xs = [c[0] for c in area]
+        zs = [c[1] for c in area]
+        rooms.append({"x": min(xs), "z": min(zs),
+                      "w": max(xs) - min(xs) + 1, "h": max(zs) - min(zs) + 1,
+                      "cells": len(area)})
+    rooms.sort(key=lambda r: (r["z"], r["x"]))
+    for n, r in enumerate(rooms, start=1):
+        r["room"] = n
     summary = {
         "name": name,
         "cells": len(cells),
         "standees": len(standees),
         "bounds": bounds,
-        "map_legend": {"step": 8, "top_left": [bounds[0], bounds[1]], "#": "built", ".": "empty"},
+        "map_legend": {"step": 8, "top_left": [bounds[0], bounds[1]],
+                       "#": "built", ".": "empty"},
         "map": grid,
-        "rooms": [{"x": r["x"], "z": r["z"], "w": r["w"], "h": r["h"]}
-                  for r in (mplay.prop_anchors(tiles if isinstance(tiles, dict) else
-                                               {"name": name, "tiles": tiles, "standees": sds},
-                                               limit=0) or [])][:0],
+        "rooms": rooms,
+        "areas": len(areas),
     }
     user = prompt + "\n\nCURRENT DUNGEON\n" + json.dumps(summary)[:12000]
 
@@ -1087,9 +1351,34 @@ def _modify_dungeon(prompt, st, current, t0):
     if not isinstance(raw, dict):
         return {"error": "the model did not return usable JSON"}
 
-    ops = raw.get("ops") if isinstance(raw.get("ops"), list) else []
+    ops = []
+    for key in ("ops", "operations", "actions", "changes"):
+        if isinstance(raw.get(key), list):
+            ops = raw[key]
+            break
     if not ops:
-        return {"error": "the model returned no operations"}
+        # the model may have answered with a *plan* instead of ops: convert it
+        if isinstance(raw.get("rooms"), list):
+            ops = [{"op": "add_room", "rect": r} for r in raw["rooms"]
+                   if isinstance(r, dict) and "x" in r]
+            ops += [{"op": "add_corridor", "rect": r} for r in (raw.get("corridors") or [])
+                    if isinstance(r, dict) and "x" in r]
+        still_empty = not ops
+        if still_empty:
+            # ask once more, plainly
+            nudge2 = ("\n\nReturn JSON with a non-empty \"ops\" array. If the request cannot "
+                      "be done with add_room/add_corridor/remove/add_divider/add_props/"
+                      "add_minis, still return the closest op you can do.")
+            second = _extract_json(_json_call_plan(st, model, OPS_SYSTEM, user + nudge2))
+            if isinstance(second, dict):
+                for key in ("ops", "operations", "actions", "changes"):
+                    if isinstance(second.get(key), list) and second[key]:
+                        ops = second[key]
+                        raw = second
+                        break
+    if not ops:
+        preview = json.dumps(raw)[:200] if isinstance(raw, dict) else str(raw)[:200]
+        return {"error": "the model returned no operations (it answered: %s)" % preview}
     name = str(raw.get("name") or name)[:48]
 
     log = []
@@ -1103,30 +1392,24 @@ def _modify_dungeon(prompt, st, current, t0):
                 continue
             new_tiles, _p = mplay.compose([], [], [{"x": rect[0], "z": rect[1],
                                                     "w": rect[2], "h": rect[3]}], theme=theme)
-            added = 0
-            for t in new_tiles:
-                key = "%d,%d" % (t["x"], t["z"])
-                if key in cells:
-                    continue
-                cells[key] = {"k": t["model"], "r": t.get("rot", 0)}
-                added += 1
+            added = _merge_tiles(cells, new_tiles)
             log.append("divider at %d,%d: %d pieces" % (rect[0], rect[1], added))
         elif kind in ("add_room", "add_corridor"):
             if not rect:
                 log.append("skipped %s: bad rect" % kind)
                 continue
             x, z, w, h = rect
+            box = {"x": x, "z": z, "w": w, "h": h}
             new_tiles, _p = mplay.compose(
-                [{"x": x, "z": z, "w": w, "h": h}] if kind == "add_room" else [],
-                [{"x": x, "z": z, "w": w, "h": h}] if kind == "add_corridor" else [],
+                [box] if kind == "add_room" else [],
+                [box] if kind == "add_corridor" else [],
                 [], theme=theme)
-            added = 0
-            for t in new_tiles:
-                key = "%d,%d" % (t["x"], t["z"])
-                if key in cells:
-                    continue                       # never overwrite existing pieces
-                cells[key] = {"k": t["model"], "r": t.get("rot", 0)}
-                added += 1
+            known = set(cells)
+            added = _merge_tiles(cells, new_tiles)
+            room_anchors = {k for k in cells if k not in known}
+            linked = 0
+            if kind == "add_room" and added:
+                linked = _carve_doorway(cells, room_anchors, theme, log)
             log.append("%s at %d,%d: %d pieces" % (kind, x, z, added))
         elif kind == "remove":
             if not rect:
@@ -1166,6 +1449,7 @@ def _modify_dungeon(prompt, st, current, t0):
         else:
             log.append("skipped unknown op %r" % kind)
 
+    _bridge(cells, "cut stone", log)
     v_tiles, v_standees, _u = mstore.layout_from_args(
         {"name": name,
          "tiles": [{"model": v["k"], "x": int(k.split(",")[0]), "z": int(k.split(",")[1]),
