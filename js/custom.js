@@ -6,7 +6,7 @@ import { $, escA, showInfo } from './util.js';
 import { CONN, CONN_NAMES } from './config.js';
 import { state, customs, byPath, dItem, favs } from './state.js';
 import { dispLabel, fpOf, nameHTML } from './items.js';
-import { apiSaveCustom } from './api.js';
+import { apiSaveCustom, apiGenerateTile } from './api.js';
 import { assemble, getGeo, tickHooks } from './three-view.js';
 import { render } from './library.js';
 
@@ -165,6 +165,72 @@ export async function exportSTL(parts, id){
     {method: "PUT", headers: {"Content-Type": "model/stl"}, body: buf});
   if (!r.ok) throw new Error("stl upload failed (" + r.status + ")");
 }
+
+// --------------------------------------------------------------- AI + clear
+function aiMsg(text, kind){
+  const el = $("caimsg");
+  el.className = kind || "";
+  el.textContent = text || "";
+}
+
+function clearParts(){
+  rows = [newRow("base"), newRow("floor"), newRow("extra")];
+  renderParts();
+  readBuilder();
+  hoverPick = null;
+  builderPush();
+  updatePreview();
+}
+
+// Load a recipe (from the AI) as unsaved rows so it can be tweaked before saving.
+export function loadRecipe(recipe){
+  if (!recipe || !Array.isArray(recipe.parts) || !recipe.parts.length) return false;
+  rows = [];
+  for (const p of recipe.parts){
+    const role = p.role === "base" ? "base" : p.role === "floor" ? "floor" : "extra";
+    const row = newRow(role);
+    row.p = String(p.model || p.p || "").replace(/^tiles\//, "");
+    row.q = labelOfPath(row.p) || row.p;
+    row.o = Array.isArray(p.offset) ? p.offset.map(Number) : [0, 0, 0];
+    row.ry = Number(p.rot ?? p.ry ?? 0) || 0;
+    rows.push(row);
+  }
+  for (const role of ["base", "floor", "extra"])
+    if (!rows.some(r => r.role === role)) rows.push(newRow(role));
+  rows.sort((a, b) => ["base", "floor", "extra"].indexOf(a.role) - ["base", "floor", "extra"].indexOf(b.role));
+  if (recipe.name && !$("cname").value.trim()) $("cname").value = recipe.name;
+  renderParts();
+  readBuilder();
+  hoverPick = null;
+  builderPush();
+  updatePreview();
+  return true;
+}
+
+$("catrash").onclick = () => { clearParts(); aiMsg("cleared", ""); };
+
+$("caigen").onclick = async () => {
+  const prompt = $("caiprompt").value.trim();
+  if (!prompt){ aiMsg("describe the tile first", "bad"); $("caiprompt").focus(); return; }
+  const btn = $("caigen");
+  btn.disabled = true;
+  aiMsg("generating…");
+  try {
+    const r = await apiGenerateTile(prompt);
+    if (r.error){ aiMsg(r.error, "bad"); return; }
+    if (!loadRecipe(r)){
+      aiMsg("the model returned no usable parts", "bad");
+      return;
+    }
+    const warn = (r.warnings || []).length;
+    aiMsg(warn ? "loaded with warnings: " + r.warnings.join("; ") : "loaded — tweak it, then Save",
+          warn ? "bad" : "ok");
+  } catch (e){
+    aiMsg("generation failed — check the key/model in Ctrl+P", "bad");
+  } finally {
+    btn.disabled = false;
+  }
+};
 
 // ------------------------------------------------------------ row rendering
 function conSelect(row){

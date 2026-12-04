@@ -90,7 +90,9 @@ Click the active row in the tree again (or press Esc) to drop the brush.
 
 `mcp_server.py` exposes the app to an MCP client (Claude Desktop/Code, etc.) so an AI can
 generate layouts, check them, and report what you still need to print. Stdlib only, no
-dependencies, no need for the web app to be running.
+dependencies, no need for the web app to be running. The code lives in the `mcp/` package;
+`mcp_server.py` is a thin entry point (so old client configs keep working), and
+`python3 -m mcp` does the same thing.
 
 Register it with your client:
 ```json
@@ -98,19 +100,32 @@ Register it with your client:
   "args": ["/home/danel/Projects/dnd-editor/mcp_server.py"]}}}
 ```
 
+| Module | Responsibility |
+|---|---|
+| `mcp/config.py` | Paths, grid units (`DU`, `HU`, `HGRID`), ids and other shared constants |
+| `mcp/stl.py` | STL parsing: measuring a print, reading triangles, print↔scene transforms |
+| `mcp/library.py` | Model index, lookup, roles, footprints, scale and the measure cache |
+| `mcp/layout.py` | Dungeon cells/roles, connectivity, validation, room composition |
+| `mcp/storage.py` | Dungeon files, backups, slugs |
+| `mcp/custom.py` | Custom tile recipes and the merged print-ready STL |
+| `mcp/tools.py` | Tool schemas + dispatch |
+| `mcp/server.py` | JSON-RPC stdio loop (`initialize`, `tools/list`, `tools/call`) |
+
 Tools:
 
 | Tool | Purpose |
 |---|---|
 | `library_search` | find models by name / kind / role / connector / footprint; returns the `model` keys the other tools take |
 | `library_stats` | library summary (counts by kind and tile size) for planning |
-| `compose_rooms` | **build the shell**: rooms + corridors in → floored rooms with wall-on-tile walls, auto-rotated outward, doorways opened where corridors join |
+| `compose_rooms` | **build the shell**: rooms + corridors in → floored rooms with wall-on-tile walls, auto-rotated outward, doorways opened where corridors join. `theme` picks the piece family (`cut stone` by default) instead of ignoring everything else |
 | `layout_insights` | walkable vs solid cells, connectivity, doorway cells, ranked prop anchors |
 | `find_spot` | where a *specific* model fits: footprint-checked, wall-adjacent, unoccupied |
 | `dungeon_list` / `dungeon_get` | list saved dungeons; read one with problems and a needs list |
+| `custom_list` / `custom_parts` | list built custom tiles; find base/floor/extra parts that fit a slot |
+| `custom_create` / `custom_update` / `custom_delete` | build a custom tile from parts (writes the recipe **and** the merged print-ready STL), rewrite one, or trash it. `save_custom` returns `warnings` when a wall/corner part ends up facing the interior (a corner needs **two** walled sides on the tile edge) or when the assembled mesh is bigger than the tile |
 | `dungeon_create` | create + save (refuses and explains if invalid) |
 | `dungeon_update` | replace/append tiles or minis, or remove tiles by cell |
-| `dungeon_delete` | delete — moved to `dungeons/.trash/<id>-<ts>`, never hard-deleted |
+| `dungeon_delete` | delete — moved to `dungeons/.trash/<id>-<ts>`, never hard-deleted (the web UI's Delete button does the same now) |
 | `dungeon_validate` | dry-run check without saving |
 
 What the tools now *understand* about the models (all measured from the meshes and cached in
@@ -122,11 +137,14 @@ What the tools now *understand* about the models (all measured from the meshes a
 - **Which sides are tall / open** (`tall_sides`, `open_sides`) — this is what makes orientation
   possible: a wall-on-tile has its wall on one edge, a corridor has two open ends. `compose_rooms`
   uses it to auto-rotate every wall outward; `rot_side()` converts that to any rotation.
+- **Walled sides** (`wall_sides`) measured at the model boundary — separate from `tall_sides`, which
+  describes where the mesh is high and is mirrored in depth. Placement (and the custom-tile validator)
+  uses the measured walls, because a mirrored/interior corner otherwise reads as a plain wall.
 - **Role** (`floor`, `wall`, `corner`, `corridor`, `door`, `pillar`, `grate`, `stairs`, `hazard`,
   `prop`, `mini`) inferred from names, so "wall" never accidentally resolves to "low wall". Role, not the
   scanner's `kind`, decides tile vs prop: a floor/grate/door piece filed under `scatter/` is tagged
   `terrain` by `scan.py` yet is still a tile you place in the grid — `isStandee()` in `js/items.js` and
-  `mcp_server.py` apply the same rule, which is what keeps editor and validator agreeing.
+  `is_standee()` in `mcp/library.py` apply the same rule, which is what keeps editor and validator agreeing.
 - **Per-cell semantics**: wall-on-tile pieces contribute walkable floor plus a 1-cell solid band on
   their wall side, so minis and props can still stand in the corner of a wall tile but never inside
   the sculpted wall.
@@ -134,7 +152,15 @@ What the tools now *understand* about the models (all measured from the meshes a
 Validation mirrors the editor and adds: nothing may sit inside a wall/pillar, minis need walkable
 floor (not just "a tile"), and `layout_insights` reports whether the dungeon is actually connected.
 
-Turn it inside out with `python3 mcp_selftest.py` (drives every tool over stdio, 22 checks).
+Custom tiles built through MCP land in `custom/<id>/tile.json` + `tile.stl`, the same place the modal
+writes, so they show up in the tile editor straight away. Building one takes ~1.5 s: footprints come from
+file names (never from opening the STL), the measured geometry cache is flushed on exit so nothing is ever
+parsed twice, and the merge rewrites raw 50-byte triangle records in one pass (90° steps are coordinate
+permutations, not matrix maths) — ~0.6 s per 350k triangles. The merge is a Python port of the browser
+assembler (rotate to scene space, stack, apply per-part offsets/rotation, centre, flip back to Z-up) and
+reproduces editor-built tiles byte-for-byte in bounding box and triangle count.
+
+Turn it inside out with `python3 mcp_selftest.py` (drives every tool over stdio, 29 checks).
 
 ## Stack (deliberately boring)
 - Frontend: static HTML + vanilla ES modules in `js/`, Three.js via CDN importmap (pinned 0.160.0).

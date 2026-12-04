@@ -65,3 +65,37 @@ export async function apiGetScales(){
   if (!r.ok) throw new Error("load failed");
   return (await r.json()).scales || {};
 }
+
+export async function apiGetSettings(){
+  const r = await fetch("/api/settings");
+  if (!r.ok) throw new Error("settings load failed");
+  return r.json();
+}
+
+export async function apiSaveSettings(d){
+  const r = await fetch("/api/settings", {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify(d)});
+  if (!r.ok) throw new Error("settings save failed");
+  return r.json();
+}
+
+export async function apiGetModels(){
+  const r = await fetch("/api/settings/models");
+  if (!r.ok) throw new Error("models query failed");
+  return r.json();
+}
+
+export async function apiGenerateTile(prompt){
+  const r = await fetch("/api/ai/tile", {method: "POST",
+    headers: {"Content-Type": "application/json"}, body: JSON.stringify({prompt})});
+  if (!r.ok) throw new Error("generation request failed (" + r.status + ")");
+  return r.json();
+}
+
+export async function apiGenerateDungeon(prompt, current){
+  const r = await fetch("/api/ai/dungeon", {method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(current ? {prompt, current} : {prompt})});
+  if (!r.ok) throw new Error("dungeon generation failed (" + r.status + ")");
+  return r.json();
+}

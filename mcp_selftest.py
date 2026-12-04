@@ -206,6 +206,57 @@ def main():
     print("ok  find_spot for %s: %d valid anchors" % (spot["name"], len(spot["spots"])))
     checks += 1
 
+    # ---- custom tile builder ----
+    parts, err = c.tool("custom_parts", {"slot": "base", "footprint_inches": 2, "limit": 5})
+    assert not err and parts["count"] > 0, parts
+    base = parts["parts"][0]["model"]
+    print("ok  custom_parts base 2in: %d candidates (%s)" % (parts["count"], parts["parts"][0]["name"]))
+    checks += 1
+
+    floors, err = c.tool("custom_parts", {"slot": "floor", "footprint_inches": 2, "limit": 5})
+    assert not err and floors["count"] > 0, floors
+    floor = floors["parts"][0]["model"]
+    print("ok  custom_parts floor 2in: %d candidates" % floors["count"])
+    checks += 1
+
+    made, err = c.tool("custom_create", {"name": "selftest tile", "parts": [
+        {"model": base, "role": "base"},
+        {"model": floor, "role": "floor"},
+        {"model": floor, "role": "floor", "offset": [25.4, 0, 0], "rot": 90},
+    ]})
+    assert not err and made["ok"] and made["hasStl"], made
+    cid = made["id"]
+    print("ok  custom_create: %s, fp %s, %d parts, stl %.1f MB"
+          % (cid, made["fp"], made["parts"], made["stlBytes"] / 1048576.0))
+    checks += 1
+
+    listed, err = c.tool("custom_list", {})
+    assert not err and any(t["id"] == cid for t in listed["tiles"]), listed
+    entry = next(t for t in listed["tiles"] if t["id"] == cid)
+    assert len(entry["parts"]) == 3 and entry["hasStl"], entry
+    print("ok  custom_list shows it with %d parts" % len(entry["parts"]))
+    checks += 1
+
+    upd, err = c.tool("custom_update", {"id": cid, "name": "selftest tile v2",
+                                        "parts": [{"model": base, "role": "base"}]})
+    assert not err and upd["ok"] and upd["parts"] == 1, upd
+    after, err = c.tool("custom_list", {})
+    assert next(t for t in after["tiles"] if t["id"] == cid)["name"] == "selftest tile v2"
+    print("ok  custom_update rewrote the tile")
+    checks += 1
+
+    bad, err = c.tool("custom_create", {"name": "nope", "parts": [{"model": "nope/nope.stl"}]})
+    assert err, bad
+    print("ok  custom_create rejects unknown models")
+    checks += 1
+
+    gone, err = c.tool("custom_delete", {"id": cid})
+    assert not err and gone["ok"], gone
+    after, err = c.tool("custom_list", {})
+    assert not any(t["id"] == cid for t in after["tiles"]), after
+    print("ok  custom_delete moved it to custom/.trash")
+    checks += 1
+
     c.close()
     print("\n%d checks passed" % checks)
 

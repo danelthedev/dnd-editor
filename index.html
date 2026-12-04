@@ -58,9 +58,46 @@ body.noright #needsHead{justify-content:center;padding:8px 0}
 #tree .del:hover{color:#ff7c7c}
 #tree .edit{flex:0 0 auto;align-self:center;color:var(--dim);cursor:pointer}
 #tree .edit:hover{color:var(--acc)}
+#dchatTog{position:fixed;top:6px;left:12px;z-index:25;background:#111418;color:var(--acc);border:1px solid var(--acc);border-radius:12px;padding:2px 9px;font-size:11px;cursor:pointer}
+#dchatTog.off{color:var(--dim);border-color:var(--line)}
+#dchat{position:fixed;top:34px;left:12px;z-index:26;width:320px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:6px;box-shadow:0 12px 30px rgba(0,0,0,.5)}
+#dchat[hidden]{display:none}
+#dchatHead{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--txt)}
+#dchatHead span{flex:1}
+#dchatClose{background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px}
+#dchatPrompt{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit;font-size:12px;resize:vertical}
+#dchatRow{display:flex;align-items:center;gap:8px}
+#dchatMsg{flex:1;font-size:11px;color:var(--dim)}
+#dchatMsg.bad{color:#ff9c9c}
+#dchatMsg.ok{color:#8fd18f}
+#dchatGo{background:#242932;color:var(--acc);border:1px solid var(--acc);border-radius:6px;padding:5px 12px;cursor:pointer;font-size:12px}
+#dchatGo:disabled{opacity:.5;cursor:default}
+#smodal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:12}
+#smodal.open{display:flex}
+#sbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;width:min(560px,94vw);display:grid;gap:10px}
+#sbox h3{margin:0;font-size:15px}
+#sbox label{display:grid;gap:4px;font-size:12px;color:var(--dim)}
+#sbox input,#sbox select{background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;font-size:13px}
+#sbox .pickrow{display:flex;gap:6px}
+#sbox .pickrow select{flex:1;min-width:0}
+#sbox .pickrow button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 12px;cursor:pointer}
+#smsg{font-size:12px;color:var(--dim);min-height:1.4em;white-space:pre-line}
+#smsg.bad{color:#ff9c9c}
+#smsg.ok{color:#8fd18f}
+#sbox .row{display:flex;gap:8px;justify-content:flex-end}
+#sbox .row button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:6px 14px;cursor:pointer}
+#sbox #ssave{border-color:var(--acc);color:var(--acc)}
 #cmodal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
 #cmodal.open{display:flex}
 #cbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;width:min(1400px,97vw);height:96vh;max-height:96vh;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+#cai{display:flex;gap:6px}
+#cai input{flex:1;min-width:0;background:#111418;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font-size:12px}
+#cai button{background:#242932;color:var(--txt);border:1px solid var(--line);border-radius:6px;padding:7px 12px;cursor:pointer;font-size:12px;white-space:nowrap}
+#cai #caigen{border-color:var(--acc);color:var(--acc)}
+#cai button:disabled{opacity:.5;cursor:default}
+#caimsg{font-size:11px;color:var(--dim);min-height:1.3em}
+#caimsg.bad{color:#ff9c9c}
+#caimsg.ok{color:#8fd18f}
 #cmain{flex:1;min-height:0;display:flex;gap:14px}
 #cform{flex:0 1 46%;min-width:340px;min-height:0;overflow:auto;display:grid;gap:10px;align-content:start;padding-right:4px}
 #cside{flex:1 1 54%;min-width:320px;min-height:0;display:flex}
@@ -286,10 +323,43 @@ body.noright #needsHead{display:flex}
   <div id="needsHead"><button id="collapseR" title="show outliner">‹</button></div>
   <div id="needs"></div>
 </div>
+<button id="dchatTog" title="generate a dungeon with AI" hidden>AI</button>
+<div id="dchat" hidden>
+  <div id="dchatHead"><span>Dungeon generator</span><button id="dchatClose" title="close">×</button></div>
+  <textarea id="dchatPrompt" rows="3" placeholder="e.g. a flooded crypt with 4 rooms, a shrine in the middle and narrow corridors"></textarea>
+  <div id="dchatRow"><span id="dchatMsg"></span><button id="dchatGo">Generate</button></div>
+</div>
+<div id="smodal"><div id="sbox">
+  <h3>AI settings</h3>
+  <label>API base URL <input id="sbase" autocomplete="off" spellcheck="false"></label>
+  <label>API key <input id="skey" type="password" autocomplete="off" spellcheck="false" placeholder="stored on this machine only"></label>
+  <label>Model — tiles
+    <div class="pickrow">
+      <input id="smodelTile" list="smodellist" autocomplete="off" spellcheck="false" placeholder="model id">
+      <button type="button" id="srefresh" title="fetch the model list">↻</button>
+    </div>
+    <datalist id="smodellist"></datalist>
+  </label>
+  <label>Model — dungeons
+    <div class="pickrow">
+      <input id="smodelDungeon" list="smodellist2" autocomplete="off" spellcheck="false" placeholder="model id">
+      <button type="button" id="srefresh2" title="fetch the model list">↻</button>
+    </div>
+    <datalist id="smodellist2"></datalist>
+  </label>
+  <div id="smsg"></div>
+  <div class="row"><button id="sclose">Close</button><button id="ssave">Save</button></div>
+</div></div>
 <div id="cmodal"><div id="cbox">
 <h3 id="cmodaltitle">New custom tile</h3>
 <div id="cmain">
   <div id="cform">
+    <div id="cai">
+      <input id="caiprompt" placeholder="describe a tile: 3x2 hallway, stone brick walls, door one end, volcanic floor" autocomplete="off">
+      <button type="button" id="caigen" title="generate with AI">Generate</button>
+      <button type="button" id="catrash" title="clear every part">Clear</button>
+    </div>
+    <div id="caimsg"></div>
     <label>Name <input id="cname" placeholder="e.g. 2x2 guard room" autocomplete="off"></label>
     <div id="cparts"></div>
     <div id="cmsg"></div>

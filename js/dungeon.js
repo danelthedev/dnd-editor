@@ -68,6 +68,45 @@ let dungeons = [], dcur = null, brush = null, drot = 0, dirty = false;
 
 let undoStack = [], redoStack = [];
 
+// Load a layout produced elsewhere (the AI generator) as an unsaved board.
+export function loadGenerated(layout){
+  const cells = layout.cells || {};
+  const standees = layout.standees || [];
+  dcur = {
+    id: null,
+    name: layout.name || "AI dungeon",
+    cells: {},
+    standees: [],
+  };
+  for (const [k, v] of Object.entries(cells)){
+    if (!v || typeof v.k !== "string") continue;
+    dcur.cells[k] = {k: v.k, r: v.r || 0};
+  }
+  for (const s2 of standees){
+    if (!s2 || typeof s2.k !== "string") continue;
+    dcur.standees.push({k: s2.k, r: s2.r || 0, x: s2.x | 0, z: s2.z | 0});
+  }
+  undoStack.length = 0;
+  redoStack.length = 0;
+  selection = [];
+  $("dname").value = dcur.name;
+  dirty = true;
+  $("dsave").textContent = "Save ●";
+  renderDungeon();
+  focusOnContent();
+  return {cells: Object.keys(dcur.cells).length, standees: dcur.standees.length};
+}
+
+// What the AI needs to see to modify the open board.
+export function currentLayout(){
+  if (!dcur) return null;
+  return {
+    name: dcur.name || "",
+    cells: dcur.cells,
+    standees: (dcur.standees || []).map(s => ({k: s.k, r: s.r || 0, x: s.x, z: s.z})),
+  };
+}
+
 export function snapDungeon(){ return JSON.stringify({cells: dcur.cells, standees: dcur.standees || []}); }
 
 function pushHistory(){

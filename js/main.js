@@ -6,6 +6,8 @@ import { state, customs, byPath, setCustoms, setColOrder, setInv, setScales } fr
 import { apiListCustoms, apiSaveCustom, apiGetInventory, apiGetScales } from './api.js';
 import { exportSTL } from './custom.js';
 import { render, updateMeta } from './library.js';
+import './settings.js';
+import { refreshChatPill } from './dchat.js';
 import { clearMesh } from './three-view.js';
 import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
@@ -81,6 +83,7 @@ function setTab(tab){
     document.querySelectorAll("#tree .f.sel").forEach(b => b.classList.remove("sel"));
   }
   syncFilterUI();
+  refreshChatPill();
   placeClipTab();
   document.body.dataset.tab = tab;
   document.body.classList.toggle("tabdungeon", tab === "dungeon");
@@ -118,6 +121,7 @@ function applyLayout(){
   document.body.classList.toggle("noright", !!layout.rightHidden);
   try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {}
   placeClipTab();
+  document.dispatchEvent(new CustomEvent("dnd:layout"));
 }
 function dragSplit(handle, side){
   handle.addEventListener("pointerdown", e => {

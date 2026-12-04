@@ -9,6 +9,7 @@ import shutil
 import sys
 import time
 import urllib.parse
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BASE_DIR = "/home/danel/Dungeons&Dragons"
@@ -16,6 +17,7 @@ INDEX = os.path.join(HERE, "index.json")
 # roots are auto-discovered from the filesystem (see scan.discover_roots)
 sys.path.insert(0, HERE)
 import scan  # noqa: E402
+import ai  # noqa: E402  (AI tile generation, drives the mcp package)
 
 
 def refresh_roots():
@@ -37,6 +39,157 @@ os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
 SCALES = os.path.join(HERE, "scales.json")
+SETTINGS = os.path.join(HERE, "settings.json")
+
+# an OpenAI-compatible endpoint; the key never leaves the machine
+# OpenCode Console serves OpenAI-compatible chat completions here; its model
+# list lives one level up (without the /openai segment).
+DEFAULT_BASE = "https://opencode.ai/inference/go/v1"
+UA = "dnd-editor/1.0 (+local)"
+
+
+def _load_settings():
+    try:
+        with open(SETTINGS) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            model = str(d.get("model") or "")
+            return {
+                "baseUrl": str(d.get("baseUrl") or DEFAULT_BASE),
+                "modelTile": str(d.get("modelTile") or model or ""),
+                "modelDungeon": str(d.get("modelDungeon") or model or ""),
+                "apiKey": str(d.get("apiKey") or ""),
+            }
+    except (OSError, ValueError):
+        pass
+    return {"baseUrl": DEFAULT_BASE, "modelTile": "", "modelDungeon": "", "apiKey": ""}
+
+
+def _save_settings(d):
+    payload = {
+        "baseUrl": str(d.get("baseUrl") or DEFAULT_BASE).rstrip("/"),
+        "modelTile": str(d.get("modelTile") or ""),
+        "modelDungeon": str(d.get("modelDungeon") or ""),
+        "apiKey": str(d.get("apiKey") or ""),
+    }
+    tmp = SETTINGS + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(payload, fh)
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, SETTINGS)
+    return payload
+
+
+def _settings_public():
+    """What the browser is allowed to see: never the key itself."""
+    st = _load_settings()
+    key = st["apiKey"]
+    return {
+        "baseUrl": st["baseUrl"],
+        "modelTile": st["modelTile"],
+        "modelDungeon": st["modelDungeon"],
+        "hasKey": bool(key),
+        "keyTail": key[-4:] if key else "",
+    }
+
+
+def _model_urls(base):
+    """Where the model list lives for a given chat base URL, best guess first."""
+    base = base.rstrip("/")
+    urls = [base + "/models"]
+    # OpenCode: chat at .../inference/openai/v1, models at .../inference/v1
+    if "/openai/" in base:
+        urls.append(base.replace("/openai/", "/", 1) + "/models")
+    if base.endswith("/openai"):
+        urls.append(base[: -len("/openai")] + "/models")
+    seen, out = set(), []
+    for u in urls:
+        if u not in seen:
+            seen.add(u)
+            out.append(u)
+    return out
+
+
+CONSOLE_MODELS = "https://opencode.ai/console/api/v1/models"
+
+
+def _opencode_go_models(key):
+    """The Go-tier model ids, straight from the Console's plan listing."""
+    req = urllib.request.Request(CONSOLE_MODELS, headers={
+        "Authorization": "Bearer " + key,
+        "Accept": "application/json",
+        "User-Agent": UA,
+    })
+    with urllib.request.urlopen(req, timeout=25) as r:
+        data = json.loads(r.read())
+    plan = data.get("opencode-go") or {}
+    models = plan.get("models") or {}
+    rows = list(models.values()) if isinstance(models, dict) else models
+    out = set()
+    for m in rows:
+        if not isinstance(m, dict):
+            continue
+        mid = str(m.get("id") or "")
+        if not mid:
+            continue
+        if (m.get("type") or "chat") != "chat":
+            continue                      # skip embeddings and classifiers
+        if "embed" in mid.lower():
+            continue
+        out.add(mid)
+    return sorted(out)
+
+
+def _provider_models(st):
+    """GET the provider's model list with the stored key.
+
+    On OpenCode only the *Go* plan models are listed, because the free tier
+    refuses third-party clients with HTTP 403 and a list full of unusable ids is
+    just noise.
+    """
+    base = (st.get("baseUrl") or DEFAULT_BASE).rstrip("/")
+    key = st.get("apiKey") or ""
+    if not key:
+        raise ValueError("no api key saved")
+    if "opencode.ai" in base:
+        try:
+            go = _opencode_go_models(key)
+            if go:
+                return go
+        except Exception:
+            pass          # fall through to the generic /models probe
+    last = ""
+    for url in _model_urls(base):
+        req = urllib.request.Request(url, headers={
+            "Authorization": "Bearer " + key,
+            "Accept": "application/json",
+            "User-Agent": UA,
+        })
+        try:
+            with urllib.request.urlopen(req, timeout=25) as r:
+                data = json.loads(r.read())
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", "ignore").strip()[:200]
+            except Exception:
+                pass
+            last = "%s -> HTTP %s %s%s" % (url, exc.code, exc.reason,
+                                           (": " + body) if body else "")
+            continue
+        except Exception as exc:
+            last = "%s -> %s" % (url, exc)
+            continue
+        items = data.get("data") if isinstance(data, dict) else None
+        if not isinstance(items, list):
+            last = "%s -> unexpected response" % url
+            continue
+        out = sorted({str(it["id"]) for it in items
+                      if isinstance(it, dict) and it.get("id")})
+        if out:
+            return out
+        last = "%s -> empty list" % url
+    raise ValueError(last or "could not list models")
 DD = os.path.join(BASE_DIR, "dungeons")
 os.makedirs(DD, exist_ok=True)
 
@@ -273,6 +426,14 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(idx)
         if p == "/api/inventory":
             return self._send(json.dumps({"counts": _load_inv()}).encode(), "application/json")
+        if p == "/api/settings":
+            return self._send(json.dumps(_settings_public()).encode(), "application/json")
+        if p == "/api/settings/models":
+            try:
+                models = _provider_models(_load_settings())
+            except Exception as exc:
+                return self._send(json.dumps({"error": str(exc)}).encode(), "application/json")
+            return self._send(json.dumps({"models": models}).encode(), "application/json")
         if p == "/api/scales":
             return self._send(json.dumps({"scales": _load_scales()}).encode(), "application/json")
         if p == "/api/dungeons":
@@ -411,6 +572,47 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send_error(500)
             return self._send(json.dumps({"key": key, "count": count}).encode(),
                               "application/json")
+        if u.path == "/api/ai/tile":
+            d = self._read_json(limit=64 << 20)
+            if not isinstance(d, dict) or not isinstance(d.get("prompt"), str) or not d["prompt"].strip():
+                return self.send_error(400)
+            try:
+                out = ai.generate_tile(d["prompt"].strip(), _load_settings())
+            except Exception as exc:
+                out = {"error": "generation failed: %s" % exc}
+            return self._send(json.dumps(out).encode(), "application/json")
+        if u.path == "/api/ai/dungeon":
+            d = self._read_json(limit=64 << 20)
+            if not isinstance(d, dict) or not isinstance(d.get("prompt"), str) or not d["prompt"].strip():
+                return self.send_error(400)
+            cur = d.get("current")
+            if not isinstance(cur, dict) or not isinstance(cur.get("cells"), dict):
+                cur = None
+            try:
+                out = ai.generate_dungeon(d["prompt"].strip(), _load_settings(), current=cur)
+            except Exception as exc:
+                out = {"error": "generation failed: %s" % exc}
+            return self._send(json.dumps(out).encode(), "application/json")
+        if u.path == "/api/settings":
+            d = self._read_json()
+            if not isinstance(d, dict):
+                return self.send_error(400)
+            base = d.get("baseUrl")
+            if base is not None and (not isinstance(base, str) or not base.startswith("http")):
+                return self.send_error(400)
+            cur = _load_settings()
+            merged = {
+                "baseUrl": base if base is not None else cur["baseUrl"],
+                # an empty apiKey means "keep the saved one"
+                "apiKey": d["apiKey"] if isinstance(d.get("apiKey"), str) and d["apiKey"] else cur["apiKey"],
+                "modelTile": d.get("modelTile") if isinstance(d.get("modelTile"), str) else cur["modelTile"],
+                "modelDungeon": d.get("modelDungeon") if isinstance(d.get("modelDungeon"), str) else cur["modelDungeon"],
+            }
+            try:
+                _save_settings(merged)
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps(_settings_public()).encode(), "application/json")
         if u.path == "/api/scales":
             d = self._read_json()
             if not isinstance(d, dict) or not isinstance(d.get("key"), str):
@@ -501,7 +703,12 @@ class H(http.server.BaseHTTPRequestHandler):
             except OSError:
                 pass
             try:
-                shutil.rmtree(target)
+                # never destroy a layout outright: move it to .trash like the MCP does
+                trash = os.path.join(DD, ".trash")
+                os.makedirs(trash, exist_ok=True)
+                dest = os.path.join(trash, "%s-%d" % (did, int(time.time())))
+                if os.path.isdir(target):
+                    shutil.move(target, dest)
             except FileNotFoundError:
                 pass
             except OSError:
