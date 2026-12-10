@@ -750,7 +750,11 @@ def _valid_dungeon(d):
         if isinstance(pid, str) and PID.match(pid):
             sd["_id"] = pid
         clean_s.append(sd)
-    return {"name": name.strip(), "cells": clean, "standees": clean_s, "v": 2}
+    notes = d.get("notes")
+    out = {"name": name.strip(), "cells": clean, "standees": clean_s, "v": 2}
+    if isinstance(notes, str) and notes.strip():
+        out["notes"] = notes[:20000]          # DM notes for the session
+    return out
 
 
 def _load_design(did):

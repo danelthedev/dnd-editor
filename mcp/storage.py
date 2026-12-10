@@ -96,6 +96,9 @@ def write_layout(did, name, tiles, standees):
         rec.update(s.get("meta") or {})
         sd.append(rec)
     payload = {"name": name, "v": 2, "cells": cells, "standees": sd}
+    prev = load_json(design_path(did), None) or {}
+    if isinstance(prev.get("notes"), str) and prev["notes"].strip():
+        payload["notes"] = prev["notes"][:20000]
     backup_design(did)
     dest = os.path.join(DUNGEONS, did)
     os.makedirs(dest, exist_ok=True)

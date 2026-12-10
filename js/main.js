@@ -11,7 +11,7 @@ import { refreshChatPill } from './dchat.js';
 import { loadItems, refreshItemFilters } from './itemdb.js';
 import { loadChars, refreshCharFilters } from './characters.js';
 import { clearMesh } from './three-view.js';
-import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
+import { placeNotesPill, enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
 apiGetInventory().then(counts => { setInv(counts); render(); }).catch(() => {});
 
@@ -106,6 +106,7 @@ function setTab(tab){
   syncFilterUI();
   refreshChatPill();
   placeClipTab();
+  placeNotesPill();
   document.body.dataset.tab = tab;
   document.body.classList.toggle("tabdungeon", tab === "dungeon");
   $("rzR").style.display = tab === "dungeon" ? "" : "none";
@@ -128,7 +129,7 @@ function placeClipTab(){
   const width = r.width || (layout.rightHidden ? 34 : layout.right) || 400;
   $("clipTog").style.right = Math.max(6, Math.round(width + 12)) + "px";
 }
-window.addEventListener("resize", placeClipTab);
+window.addEventListener("resize", () => { placeClipTab(); placeNotesPill(); });
 document.addEventListener("dnd:layout", placeClipTab);
 
 function applyLayout(){
@@ -142,6 +143,7 @@ function applyLayout(){
   document.body.classList.toggle("noright", !!layout.rightHidden);
   try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {}
   placeClipTab();
+  placeNotesPill();
   document.dispatchEvent(new CustomEvent("dnd:layout"));
 }
 function dragSplit(handle, side){
@@ -191,6 +193,7 @@ $("printHead").onclick = () => {
   applyLayout();
   try { localStorage.setItem(LAYOUT, JSON.stringify(layout)); } catch (e) {}
   placeClipTab();
+  placeNotesPill();
 }
 function paintCollapseButtons(){
   $("collapseL").textContent = layout.leftHidden ? "»" : "«";

@@ -9,6 +9,8 @@ import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
 import { ensureItems, getItems } from './itemdb.js';
 import { ensureChars, getChars } from './characters.js';
+import { printNotes } from './dmnotes.js';
+import { printHtml } from './printdoc.js';
 
 const tileTops = new Map();
 
@@ -707,6 +709,7 @@ export function renderNeeds(){
   }
   $("needsWin").hidden = false;
   $("clipTog").hidden = false;
+  syncNotesUI();
   $("clipTog").classList.toggle("off", !showClips);
   document.dispatchEvent(new CustomEvent("dnd:layout"));
   const rows = placementRows();
@@ -1279,6 +1282,7 @@ export async function enterDungeon(){
 
 export function exitDungeon(){
   dToken++;
+  if ($("dnotesTog")){ $("dnotesTog").hidden = true; $("dnotes").hidden = true; }
   if (dgrid) dgrid.visible = false;
   if (dbounds) dbounds.visible = false;
   grid.visible = true;
@@ -1334,7 +1338,8 @@ export async function openDungeon(id, opts){
   if (load){ load.textContent = "opening dungeon…"; load.style.display = "block"; }
   try {
     const d = await (await fetch("/api/dungeons/" + encodeURIComponent(id))).json();
-    dcur = {id, name: d.name, cells: d.cells || {}, standees: d.standees || []};
+    dcur = {id, name: d.name, cells: d.cells || {}, standees: d.standees || [],
+            notes: typeof d.notes === "string" ? d.notes : ""};
     layoutRev++; undoStack.length = 0; redoStack.length = 0;
   } catch (e){ dcur = null; }
   clearSelection();
@@ -1347,6 +1352,60 @@ export async function openDungeon(id, opts){
 $("dlist").onchange = e => {
   if (dirty && dcur && !confirm("Discard unsaved changes?")){ e.target.value = dcur.id || ""; return; }
   openDungeon(e.target.value);
+};
+
+// Dungeon notes: pill at the bottom-left corner, panel pops up above it.
+export function syncNotesUI(){
+  const show = !!(state.tab === "dungeon" && dcur);
+  $("dnotesTog").hidden = !show;
+  if (!show){ $("dnotes").hidden = true; $("dnotesTog").classList.remove("on"); return; }
+  $("dnotesTog").textContent = (dcur.notes || "").trim() ? "notes ●" : "notes";
+  $("dnotesTog").classList.toggle("on", !$("dnotes").hidden);
+  placeNotesPill();
+}
+
+// The pill sits above the bottom panel and beside the left menu; both can change
+// size at any time (drag the splitter, collapse the print list, show/hide it), so
+// watch them instead of guessing when to re-place.
+let pillWatch = null;
+function watchPill(){
+  if (pillWatch || typeof ResizeObserver === "undefined") return;
+  pillWatch = new ResizeObserver(() => placeNotesPill());
+  for (const id of ["left", "printBar"]){ const el = $(id); if (el) pillWatch.observe(el); }
+}
+
+// keep the pill hugging the left menu, wherever it was resized to
+export function placeNotesPill(){
+  watchPill();
+  const tog = $("dnotesTog"), panel = $("dnotes");
+  if (!tog || tog.hidden) return;
+  const left = $("left");
+  const x = Math.round((left ? left.getBoundingClientRect().right : 0) + 8);
+  // sit above the bottom panel (print list) when it is showing
+  const bar = $("printBar");
+  const barH = bar && !bar.hidden && state.tab === "dungeon" ? bar.getBoundingClientRect().height : 0;
+  const bottom = Math.round(barH + 8);
+  tog.style.left = x + "px";
+  tog.style.bottom = bottom + "px";
+  if (panel){
+    panel.style.left = x + "px";
+    panel.style.bottom = (bottom + 30) + "px";
+  }
+}
+
+$("dnotesTog").onclick = () => {
+  const panel = $("dnotes");
+  panel.hidden = !panel.hidden;
+  $("dnotesTog").classList.toggle("on", !panel.hidden);
+  $("dnotesText").value = (dcur && dcur.notes) || "";
+  if (!panel.hidden) $("dnotesText").focus();
+};
+$("dnotesClose").onclick = () => { $("dnotes").hidden = true; $("dnotesTog").classList.remove("on"); };
+$("dnotesText").oninput = e => {
+  if (!dcur) return;
+  dcur.notes = e.target.value.slice(0, 20000);
+  markDirty();
+  $("dnotesTog").textContent = dcur.notes.trim() ? "notes ●" : "notes";
 };
 
 $("dchar").onchange = async e => {
@@ -1363,7 +1422,8 @@ $("clipTog").onclick = e => {
 
 $("dnew").onclick = () => {
   if (dirty && dcur && !confirm("Discard unsaved changes?")) return;
-  dcur = {id: null, name: "", cells: {}, standees: []}; undoStack.length = 0; redoStack.length = 0;
+  dcur = {id: null, name: "", cells: {}, standees: [], notes: ""};
+  if ($("dnotesText")) $("dnotesText").value = ""; undoStack.length = 0; redoStack.length = 0;
   $("dname").value = ""; $("dlist").value = "";
   dirty = false; $("dsave").textContent = "Save"; renderDungeon();
 };
@@ -1378,12 +1438,34 @@ $("dsave").onclick = async () => {
   try {
     const r = await fetch("/api/dungeons", {method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({id: dcur.id, name: dcur.name, v: 2, cells: dcur.cells, standees: dcur.standees || []})});
+      body: JSON.stringify({id: dcur.id, name: dcur.name, v: 2, cells: dcur.cells,
+                            standees: dcur.standees || [], notes: dcur.notes || ""})});
     if (!r.ok) throw new Error();
     dcur.id = (await r.json()).id;
     dirty = false; $("dsave").textContent = "Save";
     await refreshDungeons();
   } catch (e){ const b = $("dsave"), o = b.textContent; b.textContent = "Failed"; setTimeout(() => b.textContent = o, 1400); }
+};
+
+$("dexp").onclick = async () => {
+  if (!dcur) return;
+  const b = $("dexp"), old = b.textContent;
+  b.textContent = "…";
+  try {
+    await ensureChars();
+    await ensureItems();
+    const ok = printNotes({name: dcur.name, cells: dcur.cells, standees: dcur.standees || [], notes: dcur.notes || ""}, {
+      chars: getChars(),
+      items: getItems(),
+      footprint: (key, rot) => rotFP(fpCells(dItem(key), key), rot),
+      role: key => (dItem(key) && dItem(key).k) || "tile",
+      kindOf: s => (isStandee(s.k) ? "mini" : "prop"),
+      labelOf: key => { const it = dItem(key); return it ? (it._label || it.n) : key; },
+      isStandee,
+    });
+    b.textContent = ok ? "Printed" : "Blocked";
+  } catch (e){ b.textContent = "Failed"; }
+  setTimeout(() => { b.textContent = old; }, 1400);
 };
 
 $("ddel").onclick = async () => {

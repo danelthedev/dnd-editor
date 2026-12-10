@@ -5,6 +5,7 @@
 // Pure HTML generation (no DOM) so it can be checked without a browser.
 import { esc } from './util.js';
 import { maxSpellLevel } from './dnddata.js';
+import { printHtml } from './printdoc.js';
 
 const ABIL = ["str", "dex", "con", "int", "wis", "cha"];
 const ABIL_LABEL = {str: "STR", dex: "DEX", con: "CON", int: "INT", wis: "WIS", cha: "CHA"};
@@ -319,39 +320,8 @@ export function sheetHtml(c, opts){
     `<body>${page1}${page2}</body></html>`;
 }
 
-// Print from a hidden iframe inside the page instead of a popup window: no
-// extra window to leave behind, no "about:blank" in the print header, and the
-// app keeps its focus (a stray print window is what made the app look frozen).
 export function printSheet(c, opts){
-  const o = opts || {};
-  const html = sheetHtml(c, o);
-  let frame = document.getElementById("sheetprint");
-  if (frame) frame.remove();
-  frame = document.createElement("iframe");
-  frame.id = "sheetprint";
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  document.body.appendChild(frame);
-
-  const win = frame.contentWindow;
-  if (!win){ frame.remove(); return false; }
-  const doc = win.document;
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  let finished = false;
-  const done = () => {
-    if (finished) return;
-    finished = true;
-    try { frame.remove(); } catch (e) {}
-    if (typeof o.onDone === "function") o.onDone();
-  };
-  win.addEventListener("afterprint", done, {once: true});
-  setTimeout(() => { if (!finished){ try { win.focus(); win.print(); } catch (e) {} } }, 150);
-  // the dialog can be cancelled without an afterprint event in some browsers
-  setTimeout(done, 90000);
-  return true;
+  return printHtml(sheetHtml(c, opts), opts);
 }
 
 export function selfTestPrint(){
