@@ -8,6 +8,7 @@ import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geom
 import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
 import { ensureItems, getItems } from './itemdb.js';
+import { ensureChars, getChars } from './characters.js';
 
 const tileTops = new Map();
 
@@ -65,6 +66,8 @@ function supportInfo(x, z, fp){
 function supportAt(x, z, fp){ return supportInfo(x, z, fp).s; }
 
 let dungeons = [], dcur = null, brush = null, drot = 0, dirty = false;
+// when the brush is a character token: its id, so the placed standee keeps a link
+let brushChar = null;
 
 let undoStack = [], redoStack = [];
 
@@ -331,6 +334,7 @@ export async function renderDungeon(){
   showLoad("");
   await new Promise(r => requestAnimationFrame(r));   // the board is visible first
   if (t !== dToken) return;
+  syncCharTokens();
   refreshClips();
   renderNeeds();
   updateSelection();
@@ -518,7 +522,7 @@ function placementRows(){
     rows.push({
       pid: pidOf(pl), pl, k, it, x, z,
       kind: kindGroup(it),
-      label: it ? (it._label || it.n) : pl.k + " (missing file)",
+      label: pl.ch ? (pl.nm || "character") : (it ? (it._label || it.n) : pl.k + " (missing file)"),
       miss: false,
     });
   };
@@ -686,7 +690,7 @@ function renderGroup(g, rows, depth, out){
     out.push(
       `<div class='nr${r.miss ? " missrow" : ""}' data-pid="${escHTML(r.pid)}" draggable='true' ` +
       `title="${escHTML(r.k)}">` +
-        `<span class='nm2'>${escHTML(r.pl.nm ? r.label + " - '" + r.pl.nm + "'" : r.label)}</span>` +
+        `<span class='nm2'>${escHTML(r.pl.ch || !r.pl.nm ? r.label : r.label + " - '" + r.pl.nm + "'")}</span>` +
       `</div>`);
   }
   if (!mine.length && !kids.length) out.push(`<div class='nh'>drag pieces here</div>`);
@@ -1060,6 +1064,14 @@ export function paintAt(x, z){
     if (!standeePlaceOk(x, z, fp, it)) return;
     pushHistory();
     const pl = {k: brush, r: drot, x, z};
+    if (brushChar){
+      const ch = (getChars() || []).find(c => c.id === brushChar);
+      pl.ch = brushChar;
+      if (ch){
+        pl.nm = ch.name;
+        if (ch.cl) pl.cl = ch.cl;      // the character's colour tints the token
+      }
+    }
     (dcur.standees ||= []).push(pl);
     markDirty();
     addPieceMesh(pl, x, z).then(() => { refreshClips(); renderNeeds(); updateSelection(); });
@@ -1258,6 +1270,8 @@ export async function enterDungeon(){
   camera.position.set(DGRID * DU * 0.3, DGRID * DU * 0.55, DGRID * DU * 0.3);
   ctl.target.set(0, 0, 0); ctl.update();
   if (!dLoaded){ dLoaded = true; await refreshDungeons(); }
+  await ensureChars();
+  refreshCharPicker();
   $("needsWin").hidden = false;
   $("clipTog").hidden = true;        // stays hidden until a layout is shown
   updateGhost(); renderDungeon();
@@ -1335,6 +1349,11 @@ $("dlist").onchange = e => {
   openDungeon(e.target.value);
 };
 
+$("dchar").onchange = async e => {
+  const ok = await setCharBrush(e.target.value);
+  if (!ok && e.target.value) e.target.value = "";
+};
+
 $("clipTog").onclick = e => {
   e.stopPropagation();
   showClips = !showClips;
@@ -1375,6 +1394,31 @@ $("ddel").onclick = async () => {
   await refreshDungeons(); renderDungeon();
 };
 
+// Characters are placed as their miniature, carrying a link back to the sheet.
+export async function setCharBrush(id){
+  if (!id){ brushChar = null; clearBrush(); return false; }
+  const chars = await ensureChars();
+  const ch = (chars || []).find(c => c.id === id);
+  if (!ch || !ch.mini) return false;
+  if (!dItem(ch.mini)) return false;
+  brush = ch.mini;
+  brushChar = ch.id;
+  drot = 0;
+  updateGhost();
+  return true;
+}
+
+export function refreshCharPicker(){
+  const sel = $("dchar");
+  if (!sel) return;
+  const chars = getChars();
+  sel.innerHTML = `<option value="">place a character…</option>` +
+    chars.map(c => c.mini
+      ? `<option value="${escHTML(c.id)}">${escHTML(c.name)} · ${escHTML([c.klass, c.level && "lvl " + c.level].filter(Boolean).join(" "))}</option>`
+      : `<option value="" disabled>${escHTML(c.name)} — no miniature</option>`).join("");
+  sel.value = brushChar && chars.some(c => c.id === brushChar) ? brushChar : "";
+}
+
 export function setBrush(it){
   const key = invKey(it);
   if (brush === key){ clearBrush(); return; }   // clicking the active row unselects
@@ -1388,6 +1432,8 @@ export function getBrush(){ return brush; }
 
 export function clearBrush(){
   brush = null;
+  brushChar = null;
+  if ($("dchar")) $("dchar").value = "";
   document.querySelectorAll("#tree .f.sel").forEach(b => b.classList.remove("sel"));
   updateGhost();
 }
@@ -1457,6 +1503,7 @@ function objBase(pl){
 }
 
 function objLabel(pl){
+  if (pl.ch) return pl.nm || "character";     // a placed character keeps its own name
   const nm = pl.nm ? " - '" + pl.nm + "'" : "";
   return objBase(pl) + nm;
 }
@@ -1518,6 +1565,65 @@ function renderObjInv(box, pl){
   });
 }
 
+// Tokens follow their character: colour and name are taken from the roster, so
+// editing the sheet on the Characters tab updates the board next time it opens.
+function syncCharTokens(){
+  if (!dcur) return;
+  const chars = getChars() || [];
+  let changed = false;
+  for (const s of (dcur.standees || [])){
+    if (!s.ch) continue;
+    const ch = chars.find(c => c.id === s.ch);
+    if (!ch) continue;
+    const want = ch.cl || null;
+    if ((s.cl || null) !== want){
+      if (want) s.cl = want; else delete s.cl;
+      changed = true;
+    }
+    if (ch.name && s.nm !== ch.name){ s.nm = ch.name; changed = true; }
+    paintPlacement(s);
+  }
+  if (changed){ layoutRev++; markDirty(); }
+}
+
+// A character token shows the sheet, not an editable piece: the roster is the
+// single source of truth, so nothing here can be edited. Only what a DM needs
+// at the table for this token: who it is, its class and species, the items it
+// carries from the item library, and the notes.
+function renderCharToken(box, pl, pid){
+  panePid = pid;
+  box.hidden = false;
+  const ch = (getChars() || []).find(c => c.id === pl.ch);
+  if (!ch){
+    box.innerHTML = `<div class='obtitle'><b>${escHTML(pl.nm || "character")}</b></div>` +
+      `<div class='chro muted'>this character is no longer in the roster</div>`;
+    return;
+  }
+  const klass = [ch.klass, ch.subclass].filter(Boolean).join(" · ") +
+    (ch.level ? " - lvl " + ch.level : "");
+  const race = ch.species ? ch.species + (ch.lineage ? " (" + ch.lineage + ")" : "") : "";
+  // only real item-library entries, not free text
+  const items = (ch.inv || []).filter(x => x && typeof x === "object" && x.id);
+  const lib = getItems();
+  box.innerHTML =
+    `<div class='obtitle'><b>${escHTML(ch.name)}</b><span class='chro-tag'>read-only</span></div>` +
+    `<div class='chro'><label class='chro-h'>class</label>${escHTML(klass || "—")}</div>` +
+    `<div class='chro'><label class='chro-h'>race</label>${escHTML(race || "—")}</div>` +
+    `<div class='chro'><label class='chro-h'>items</label>` +
+      (items.length
+        ? items.map(x => {
+            const it = lib.find(y => y.id === x.id);
+            return `<div class='chro-line'>${escHTML(it ? it.name : (x.n || "(deleted item)"))}` +
+              `${it ? ` <span class='muted'>${escHTML(it.cat)}</span>` : ""}</div>`;
+          }).join("")
+        : `<div class='chro-line muted'>—</div>`) +
+    `</div>` +
+    `<div class='chro'><label class='chro-h'>notes</label>` +
+      (ch.notes ? `<div class='chro-note'>${escHTML(ch.notes)}</div>`
+        : `<div class='chro-line muted'>no notes</div>`) +
+    `</div>`;
+}
+
 export function renderObjPane(){
   const box = $("objPane");
   if (!box) return;
@@ -1531,6 +1637,7 @@ export function renderObjPane(){
   const pid = pidOf(pl);
   box.hidden = false;
   if (grip) grip.hidden = false;
+  if (pl.ch){ renderCharToken(box, pl, pid); return; }
   // a height saved on a taller window must not swallow the outliner
   const winH = $("needsWin").clientHeight;
   if (winH && box.style.height.endsWith("px")){

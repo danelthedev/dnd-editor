@@ -223,11 +223,126 @@ body[data-tab="items"] #right,body[data-tab="characters"] #right{display:none}
 body[data-tab="items"] #rzR,body[data-tab="characters"] #rzR{display:none}
 body[data-tab="items"] #needsWin,body[data-tab="characters"] #needsWin{display:none!important}
 body[data-tab="items"] #tree,body[data-tab="characters"] #tree{display:none}
-body[data-tab="items"] #stats,body[data-tab="characters"] #controls{display:none}
+body[data-tab="items"] #stats,body[data-tab="characters"] #stats{display:none}
 body[data-tab="items"] #clipTog,body[data-tab="characters"] #clipTog{display:none!important}
 #itemsTab{flex:1;min-width:0;display:flex;gap:0;overflow:hidden}
 #itemsTab[hidden],#charsTab[hidden]{display:none}
-#charsTab{flex:1;display:flex;align-items:center;justify-content:center;color:var(--dim);font-size:13px}
+#charsTab{flex:1;display:flex;min-width:0;overflow:hidden}
+#charPane{flex:1;min-width:0;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:10px;font-size:12px}
+/* character sheet */
+.ctitle{font-size:15px;color:var(--txt);font-weight:600}
+.csec{color:var(--acc);font-size:11px;letter-spacing:.06em;text-transform:uppercase;border-bottom:1px solid var(--line);padding-bottom:3px;margin-top:6px}
+.csec span{color:var(--dim);text-transform:none;letter-spacing:0;font-size:11px;margin-left:6px}
+.cgrid{display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));max-width:900px}
+#abgrid{display:grid;gap:7px;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));max-width:760px}
+.abcell{display:grid;gap:3px;background:#171a1f;border:1px solid var(--line);border-radius:6px;padding:6px 7px}
+.abcell>label:first-child{color:var(--dim);font-size:10px;letter-spacing:.06em}
+.abcell input[type=number]{background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:4px;padding:3px 5px;font:inherit;font-size:14px;text-align:center;width:100%}
+.abcell input[type=number]:focus{outline:none;border-color:var(--acc)}
+.abmod{text-align:center;color:var(--acc);font-size:12px}
+.abprof{display:flex;gap:4px;align-items:center;color:var(--dim);font-size:10px}
+#sklist{display:grid;gap:1px;max-width:620px}
+.skrow{display:flex;gap:8px;align-items:center;padding:2px 5px;border-radius:4px;cursor:pointer;color:var(--dim);font-size:12px}
+.skrow:hover{background:#232830}
+.skrow.prof{color:var(--txt)}
+.skmark{flex:0 0 14px;text-align:center;color:#5c6472;font-size:10px}
+.skrow.prof .skmark{color:var(--acc)}
+.sknm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-transform:capitalize}
+.skab{flex:0 0 30px;color:#5c6472;font-size:10px;text-align:right}
+.skbon{flex:0 0 34px;text-align:right;font-variant-numeric:tabular-nums}
+.reps{display:flex;flex-direction:column;gap:4px;max-width:940px}
+.rep{display:flex;gap:5px;align-items:center}
+.rep input{flex:1;min-width:0;background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 7px;font:inherit;font-size:12px}
+.rep input:focus{outline:none;border-color:var(--acc)}
+.rep input.w60{flex:0 0 70px}
+.rep.feat{flex-direction:column;align-items:stretch;position:relative;gap:3px;padding:5px 6px;background:#171a1f;border:1px solid var(--line);border-radius:6px}
+.rep.feat .repx{position:absolute;right:4px;top:4px}
+.rep.feat input{padding-right:24px}
+.rep textarea{flex:1;min-width:0;background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 7px;font:inherit;font-size:12px;resize:vertical;min-height:52px;white-space:pre-wrap}
+.rep textarea:focus{outline:none;border-color:var(--acc)}
+.rep select.wspell{flex:1 1 140px}
+/* the miniature preview floats under its picker: it must not change the layout */
+#chident{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap}
+#chident .cgrid{flex:1 1 420px}
+#chminiCol{flex:0 0 clamp(190px,20vw,260px);display:grid;gap:5px;align-content:start;
+  background:#171a1f;border:1px solid var(--line);border-radius:6px;padding:7px}
+#chminiCol>label{color:var(--dim);font-size:11px}
+#chminiCol select{width:100%;font-size:12px;padding:5px 6px;text-overflow:ellipsis}
+#chminiPrevWrap{position:relative;width:100%;aspect-ratio:1/1;height:auto;background:radial-gradient(circle at 50% 38%,#1b2027,#0d1014 70%);
+  border:1px solid var(--line);border-radius:6px;overflow:hidden}
+#chminiPrev{display:block;width:100%;height:100%;cursor:grab;touch-action:none}
+#chminiPrev:active{cursor:grabbing}
+#chminiPrevWrap::before{content:"drag to rotate";position:absolute;left:0;right:0;bottom:3px;text-align:center;
+  font-size:8px;color:#7c8798;pointer-events:none;letter-spacing:.03em}
+#chminiPrevWrap[data-state="loading"]::before{content:"loading model…"}
+#chminiPrevWrap[data-state="failed"]::before{content:"no preview for this model"}
+#chminiPrevWrap[data-state="loading"]::after,
+#chminiPrevWrap[data-state="failed"]::after{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--dim)}
+#chminiPrevWrap[data-state="loading"]::after{content:"loading…"}
+#chminiPrevWrap[data-state="failed"]::after{content:"no preview"}
+/* feature blocks: name on top, text under, remove in the corner */
+.rep.feat{padding:6px 7px;gap:4px;background:#171a1f}
+.rep.feat input{font-weight:600;color:var(--txt)}
+.rep.feat textarea{min-height:40px;background:#111418}
+.csec span{float:right;color:var(--dim);font-size:10px;text-transform:none;letter-spacing:0}
+.rep select{flex:0 0 auto;background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 5px;font:inherit;font-size:12px;min-width:0;width:auto}
+.rep select.wsel{flex:1 1 150px}
+.rep input.wdam{flex:1 1 170px;min-width:110px}
+.rep select:focus{outline:none;border-color:var(--acc)}
+.rep select.w40{flex:0 0 72px}
+.rep select.w70{flex:0 0 84px}
+.rep select.w80{flex:0 0 92px}
+.dmgro{flex:1;min-width:0;font-size:12px;color:var(--txt);padding:4px 7px;white-space:nowrap;
+  overflow:hidden;text-overflow:ellipsis;border:1px solid transparent;background:#111418;border-radius:5px}
+.dmgx{flex:0 0 auto;background:none;border:0;color:var(--dim);cursor:pointer;font-size:11px;padding:0 3px;opacity:.5}
+.dmgx:hover{color:var(--acc);opacity:1}
+.repx{flex:0 0 auto;background:none;border:0;color:var(--dim);cursor:pointer;font-size:14px;padding:0 4px;opacity:.5}
+.repx:hover{color:#ff5c5c;opacity:1}
+.repadd{align-self:flex-start;background:#111418;border:1px dashed var(--line);color:var(--dim);border-radius:5px;padding:3px 10px;font-size:11px;cursor:pointer;margin-top:3px}
+.repadd:hover{color:var(--acc);border-color:var(--acc)}
+#charPane select{background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:5px 7px;font:inherit;font-size:12px;width:100%;box-sizing:border-box}
+#charPane select:focus{outline:none;border-color:var(--acc)}
+#charPane select:disabled{opacity:.55}
+/* rows lay their controls out themselves; the full-width rule above only
+   applies to the single-control fields */
+#charPane .rep select{width:auto}
+#charPane .rep select.wsel{flex:1 1 150px}
+#charPane .rep input.wdam{flex:1 1 170px;min-width:110px}
+/* header toolbar: title left, actions right, pinned while the sheet scrolls */
+/* sticky toolbar: full-bleed inside the pane, title and buttons on one baseline */
+#chhead{display:grid;grid-template-columns:1fr auto;align-items:center;column-gap:10px;
+  margin:-2px 0 2px;padding:0 0 7px;border-bottom:1px solid var(--line)}
+#chhead .ctitle{grid-column:1;line-height:1.25;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#chhead #chrow{grid-column:2;justify-self:end;display:flex;gap:6px;margin:0}
+#chhead #chmsg{grid-column:1 / -1;margin:3px 0 0;line-height:1.2}
+#chrow button{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:4px 12px;font-size:12px;line-height:1.35;cursor:pointer}
+#chrow button#chsave{color:var(--acc);border-color:var(--acc)}
+#chrow button#chsave:hover{background:#1b2733;color:#fff}
+#chrow button#chprint{color:var(--dim);border-color:var(--line)}
+#chrow button#chprint:hover{color:var(--acc);border-color:var(--acc)}
+#chrow button#chdel:hover{color:#ff5c5c;border-color:#ff5c5c}
+#chrow button:disabled{opacity:.4;cursor:default}
+#chmsg{color:var(--dim);font-size:11px}
+#chmsg:empty{display:none}
+#charFilters{display:grid;gap:8px}
+#charFilters[hidden]{display:none!important}
+#charQ{background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:5px 8px;font:inherit;font-size:12px}
+#charQ:focus{outline:none;border-color:var(--acc)}
+#charRow{display:flex;gap:5px}
+#charRow button{flex:1;background:#111418;color:var(--acc);border:1px solid var(--acc);border-radius:5px;padding:5px 8px;font-size:12px;cursor:pointer;white-space:nowrap}
+#charRow button#charImport,#charRow button#charJson{color:var(--dim);border-color:var(--line);flex:0 0 auto}
+#charRow button:hover{background:#1b2733;color:#fff}
+/* read-only character token in the object pane */
+.chro{font-size:11px;color:var(--txt);line-height:1.45;overflow-wrap:anywhere;word-break:break-word}
+.chro.muted{color:var(--dim)}
+.chro b{color:var(--txt)}
+.chro-h{display:block;color:var(--dim);font-size:10px;text-transform:uppercase;letter-spacing:.05em;margin:3px 0 1px}
+.chro-line{font-size:11px;color:var(--txt);line-height:1.4;overflow-wrap:anywhere}
+.chro-note{font-size:11px;color:var(--txt);line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow-y:auto;overflow-x:hidden;background:#111418;border:1px solid var(--line);border-radius:5px;padding:5px 7px}
+.chro-tag{margin-left:6px;font-size:9px;color:var(--dim);border:1px solid var(--line);border-radius:8px;padding:0 5px;vertical-align:middle}
+#dchar{width:100%}
+#charList{display:none;flex:1;min-height:0;overflow-y:auto;padding:6px 8px 20px;font-size:12px;flex-direction:column;gap:1px}
+body[data-tab="characters"] #charList{display:flex}
 #itemFilters{display:grid;gap:8px}
 #itemFilters[hidden]{display:none!important}
 #itemList{display:none;flex:1;min-height:0;overflow-y:auto;padding:6px 8px 20px;font-size:12px;flex-direction:column;gap:1px}
@@ -277,7 +392,10 @@ body.noright #needsHead{display:flex}
 #npills:empty{display:none}
 #needsWin #needs{padding:2px 8px 8px;overflow-y:auto;overflow-x:hidden;font-size:12px;min-width:0;flex:1;min-height:76px}
 /* single-object inspector: the outliner keeps the top half, this takes the bottom */
-#objPane{flex:0 0 auto;height:50%;min-height:90px;overflow-y:auto;padding:6px 8px 8px;font-size:12px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
+#objPane{flex:0 0 auto;height:50%;min-height:90px;overflow-y:auto;overflow-x:hidden;padding:6px 8px 8px;font-size:12px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
+/* nothing in the inspector may widen the panel: long words wrap instead */
+#objPane>*{min-width:0;max-width:100%}
+#objPane select,#objPane input,#objPane textarea{max-width:100%}
 #objPane[hidden]{display:none}
 body.noright #objPane,body.noright #rzN{display:none}
 /* split grip between the outliner and the object inspector */
@@ -288,13 +406,14 @@ body.noright #objPane,body.noright #rzN{display:none}
 #rzN:hover::before,#rzN.drag::before{border-top-color:var(--acc)}
 #rzN:hover span,#rzN.drag span{background:var(--acc)}
 .obtitle{color:var(--dim);display:flex;gap:6px;align-items:center;font-size:11px}
-.obtitle b{color:var(--txt);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.obrow{display:grid;gap:3px}
+.obtitle b{color:var(--txt);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.obrow{display:grid;gap:3px;min-width:0}
+#objPane .obrow>*{min-width:0}
 .obrow>label{color:var(--dim);font-size:11px}
 .obrow input[type=text],.obrow textarea{background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 6px;font:inherit;font-size:12px;min-width:0}
 .obrow textarea{resize:vertical;min-height:52px}
 .obrow input:focus,.obrow textarea:focus{outline:none;border-color:var(--acc)}
-.obcolorRow{display:flex;gap:6px;align-items:center}
+.obcolorRow{display:flex;gap:6px;align-items:center;flex-wrap:wrap;min-width:0}
 .obcolorRow input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line);background:#111418;border-radius:5px;cursor:pointer}
 .obcolorRow button{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer}
 .obcolorRow button:hover{color:var(--acc);border-color:var(--acc)}
@@ -311,10 +430,10 @@ body.noright #objPane,body.noright #rzN{display:none}
 .obinvRow button{background:none;border:0;color:var(--dim);cursor:pointer;font-size:13px;line-height:1;padding:0 3px;opacity:.45}
 .obinvRow:hover button{opacity:1}
 .obinvRow button:hover{color:#ff5c5c}
-.obadd{display:flex;gap:4px}
-.obadd input{flex:1;min-width:0;background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 7px;font:inherit;font-size:12px}
+.obadd{display:flex;gap:4px;flex-wrap:wrap;min-width:0}
+.obadd input{flex:1 1 90px;min-width:0;background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 7px;font:inherit;font-size:12px}
 .obadd input:focus{outline:none;border-color:var(--acc)}
-.obadd button{flex:0 0 auto;background:#111418;border:1px solid var(--acc);color:var(--acc);border-radius:5px;padding:3px 10px;cursor:pointer;font-size:12px;white-space:nowrap}
+.obadd button{flex:0 0 auto;white-space:nowrap;background:#111418;border:1px solid var(--acc);color:var(--acc);border-radius:5px;padding:3px 10px;cursor:pointer;font-size:12px;white-space:nowrap}
 .obadd button:hover{background:#1b2733;color:#fff}
 .npill{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:14px;padding:3px 6px;cursor:pointer;font-size:11px}
 .npill.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
@@ -395,6 +514,7 @@ body.noright #objPane,body.noright #rzN{display:none}
         <button id="ddel">Delete</button>
       </div>
       <input id="brushQ" type="search" placeholder="search models…" autocomplete="off">
+      <select id="dchar" title="place a character as its miniature"><option value="">place a character…</option></select>
     </div>
     <div id="itemFilters" hidden>
       <input id="itemQ" type="search" placeholder="filter: name…" autocomplete="off">
@@ -404,10 +524,16 @@ body.noright #objPane,body.noright #rzN{display:none}
       </div>
       <button id="itemNew">＋ New item</button>
     </div>
+    <div id="charFilters" hidden>
+      <input id="charQ" type="search" placeholder="filter: name…" autocomplete="off">
+      <div id="charRow"><button id="charNew">＋ New character</button><button id="charImport" title="import a DnD Beyond PDF">PDF</button><button id="charJson" title="import the character-service JSON">JSON</button></div>
+      <input id="chpdf" type="file" accept="application/pdf,.pdf" hidden>
+    </div>
     <div id="stats">loading…</div>
   </div>
   <div id="tree"></div>
   <div id="itemList"></div>
+  <div id="charList"></div>
   </div>
 </div>
 <div id="rzL" title="drag to resize"></div>
@@ -429,7 +555,7 @@ body.noright #objPane,body.noright #rzN{display:none}
   <div id="objPane" hidden></div>
 </div>
 <div id="itemsTab" hidden><div id="itemPane"><div class="nh">pick an item, or create one</div></div></div>
-<div id="charsTab" hidden><div class="nh">Characters — coming later.</div></div>
+<div id="charsTab" hidden><div id="charPane"><div class="nh">pick a character, create one, or import from DnD Beyond</div></div></div>
 <button id="dchatTog" title="generate a dungeon with AI" hidden>AI</button>
 <div id="dchat" hidden>
   <div id="dchatHead"><span>Dungeon generator</span><button id="dchatClose" title="close">×</button></div>
@@ -479,7 +605,8 @@ body.noright #objPane,body.noright #rzN{display:none}
 </div></div>
 <script type="importmap">
 {"imports":{"three":"https://unpkg.com/three@0.160.0/build/three.module.js",
-"three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/"}}
+"three/addons/":"https://unpkg.com/three@0.160.0/examples/jsm/",
+"pdfjs":"https://cdn.jsdelivr.net/npm/pdfjs-dist@4.7.76/build/pdf.min.mjs"}}
 </script>
 <script type="module" src="/app.js"></script>
 </body>

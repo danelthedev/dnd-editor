@@ -199,6 +199,10 @@ def footprint(key):
     if not item:
         return [2, 2]
     fp = fp_from_name(item) or [2, 2]
+    if role_of(item) == "mini":
+        # a printed miniature stands on a 1 inch base = 2 half-cells, whatever
+        # the mesh size says (same rule as the editor's fpCells)
+        fp = [max(2, fp[0]), max(2, fp[1])]
     # provisional entry; describe() upgrades it if anyone needs heights/sides
     c[key] = {"fp": fp, "h": 0, "tall": [], "open": [], "scale": 1.0, "src": "name"}
     _CACHE_DIRTY = True

@@ -40,6 +40,7 @@ os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
 SCALES = os.path.join(HERE, "scales.json")
+SPELLS = os.path.join(HERE, "spells.json")     # SRD spell list, generated once
 SETTINGS = os.path.join(HERE, "settings.json")
 
 # an OpenAI-compatible endpoint; the key never leaves the machine
@@ -356,6 +357,261 @@ def _valid_item(d):
     return out
 
 
+# ---------- player characters (the Characters tab) ----------------------
+CHARS = os.path.join(HERE, "characters.json")
+CHAR_ID = re.compile(r"^ch[a-z0-9]{1,30}$")
+ABILITIES = ["str", "dex", "con", "int", "wis", "cha"]
+SKILLS = {
+    "acrobatics": "dex", "animal-handling": "wis", "arcana": "int", "athletics": "str",
+    "deception": "cha", "history": "int", "insight": "wis", "intimidation": "cha",
+    "investigation": "int", "medicine": "wis", "nature": "int", "perception": "wis",
+    "performance": "cha", "persuasion": "cha", "religion": "int", "sleight-of-hand": "dex",
+    "stealth": "dex", "survival": "wis",
+}
+ALIGNMENTS = ["lawful good", "neutral good", "chaotic good", "lawful neutral",
+              "neutral", "chaotic neutral", "lawful evil", "neutral evil",
+              "chaotic evil", ""]
+
+
+def _load_chars():
+    try:
+        with open(CHARS) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            d = d.get("characters")
+        if isinstance(d, list):
+            return [c for c in d if isinstance(c, dict) and isinstance(c.get("id"), str)]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _save_chars(chars):
+    tmp = CHARS + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump({"characters": chars}, fh, indent=1)
+    os.replace(tmp, CHARS)
+
+
+def _txt(v, n):
+    return v.strip()[:n] if isinstance(v, str) and v.strip() else ""
+
+
+def _num(v, lo, hi, default=0):
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return default
+    return max(lo, min(hi, n))
+
+
+def _inv_entries(inv):
+    out = []
+    if not isinstance(inv, list):
+        return out
+    for x in inv[:120]:
+        if isinstance(x, str) and x.strip():
+            out.append(x.strip()[:80])
+        elif isinstance(x, dict):
+            iid = x.get("id")
+            if isinstance(iid, str) and ITEM_ID.match(iid):
+                rec = {"id": iid}
+                nm = x.get("n")
+                if isinstance(nm, str) and nm.strip():
+                    rec["n"] = nm.strip()[:120]
+                out.append(rec)
+    return out[:60]
+
+
+def _rows(v, keys, limit=60):
+    out = []
+    if not isinstance(v, list):
+        return out
+    for r in v[:limit]:
+        if not isinstance(r, dict):
+            continue
+        rec = {}
+        for k, n in keys.items():
+            val = _txt(r.get(k), n)
+            if val:
+                rec[k] = val
+        if rec.get(next(iter(keys))):
+            out.append(rec)
+    return out
+
+
+def _valid_char(d):
+    """One 5.5e (2024) character sheet. Unknown/oversized values are dropped."""
+    if not isinstance(d, dict):
+        return None
+    name = _txt(d.get("name"), 120)
+    if not name:
+        return None
+    abil = {}
+    raw = d.get("abilities") if isinstance(d.get("abilities"), dict) else {}
+    for a in ABILITIES:
+        abil[a] = _num(raw.get(a), 1, 40, 10)
+    saves = [a for a in ABILITIES if isinstance(d.get("saves"), list) and a in d["saves"]]
+    skills = {}
+    raw = d.get("skills") if isinstance(d.get("skills"), dict) else {}
+    for k, v in raw.items():
+        if k in SKILLS:
+            n = _num(v, 0, 2, 0)
+            if n:
+                skills[k] = n
+    hp = d.get("hp") if isinstance(d.get("hp"), dict) else {}
+    out = {
+        "id": d["id"] if isinstance(d.get("id"), str) and CHAR_ID.match(d["id"]) else "ch" + uuid.uuid4().hex[:10],
+        "name": name,
+        "player": _txt(d.get("player"), 80),
+        "species": _txt(d.get("species"), 60),
+        "lineage": _txt(d.get("lineage"), 60),
+        "background": _txt(d.get("background"), 60),
+        "align": d.get("align") if d.get("align") in ALIGNMENTS else "",
+        "klass": _txt(d.get("klass"), 60),
+        "subclass": _txt(d.get("subclass"), 60),
+        "level": _num(d.get("level"), 1, 20, 1),
+        "abilities": abil,
+        "saves": saves,
+        "skills": skills,
+        "hp": {"max": _num(hp.get("max"), 0, 9999, 0),
+               "cur": _num(hp.get("cur"), -999, 9999, 0),
+               "temp": _num(hp.get("temp"), 0, 9999, 0)},
+        "ac": _num(d.get("ac"), 0, 99, 10),
+        "speed": _num(d.get("speed"), 0, 999, 30),
+        "init": _num(d.get("init"), -20, 20, 0),
+        "hitDice": _txt(d.get("hitDice"), 20),
+        "spellAbility": d.get("spellAbility") if d.get("spellAbility") in ABILITIES else "",
+        "spellSlots": _txt(d.get("spellSlots"), 200),
+        "features": _rows(d.get("features"), {"n": 80, "g": 60, "d": 2000}),
+        "attacks": _rows(d.get("attacks"), {"n": 80, "b": 20, "d": 80}),
+        "spells": _rows(d.get("spells"), {"n": 80, "lvl": 4, "time": 12, "comp": 12, "d": 240}),
+        "inv": _inv_entries(d.get("inv")),
+        "gold": _txt(d.get("gold"), 40),
+        "notes": _txt(d.get("notes"), 6000),
+        "mini": _txt(d.get("mini"), 600),
+        "cl": d["cl"].lower() if isinstance(d.get("cl"), str) and COLOR_HEX.match(d["cl"]) else "",
+    }
+    return out
+
+
+# --- DnD Beyond import: their character-service payload -> our sheet ------
+DDB_HOSTS = ("character-service.dndbeyond.com", "www.dndbeyond.com", "dndbeyond.com")
+DDB_ID = re.compile(r"/character/v5/character/(\d+)")
+DDB_ALIGN = {1: "lawful good", 2: "neutral good", 3: "chaotic good", 4: "lawful neutral",
+             5: "neutral", 6: "chaotic neutral", 7: "lawful evil", 8: "neutral evil",
+             9: "chaotic evil"}
+
+
+def _ddb_pick(d, *path, default=""):
+    cur = d
+    for key in path:
+        if isinstance(cur, dict):
+            cur = cur.get(key)
+        elif isinstance(cur, list) and isinstance(key, int) and -len(cur) <= key < len(cur):
+            cur = cur[key]
+        else:
+            return default
+    return cur if cur is not None else default
+
+
+def _ddb_import(payload):
+    """Map a DnD Beyond character JSON onto our sheet. Everything is optional:
+    a missing section just leaves that field blank instead of failing."""
+    if not isinstance(payload, dict):
+        return None
+    if isinstance(payload.get("character"), dict):
+        payload = payload["character"]
+    stats = {}
+    for row in _ddb_pick(payload, "stats", default=[]) or []:
+        if isinstance(row, dict) and isinstance(row.get("id"), int):
+            stats[row["id"]] = row.get("value")
+    for row in _ddb_pick(payload, "bonusStats", default=[]) or []:
+        if isinstance(row, dict) and isinstance(row.get("id"), int) and row.get("value"):
+            stats[row["id"]] = (stats.get(row["id"]) or 10) + row["value"]
+    for row in _ddb_pick(payload, "overrideStats", default=[]) or []:
+        if isinstance(row, dict) and isinstance(row.get("id"), int) and row.get("value"):
+            stats[row["id"]] = row["value"]
+    abil = {a: _num(stats.get(i), 1, 40, 10) for i, a in enumerate(ABILITIES, start=1)}
+
+    classes = _ddb_pick(payload, "classes", default=[]) or []
+    klass = subclass = ""
+    level = 0
+    features, attacks = [], []
+    for c in classes if isinstance(classes, list) else []:
+        if not isinstance(c, dict):
+            continue
+        level += _num(c.get("level"), 0, 20, 0)
+        klass = klass or _ddb_pick(c, "definition", "name")
+        subclass = subclass or _ddb_pick(c, "subclassDefinition", "name")
+        for cf in (c.get("classFeatures") or []):
+            nm = _ddb_pick(cf, "definition", "name")
+            ds = _ddb_pick(cf, "definition", "description")
+            if nm:
+                features.append({"n": nm, "d": str(ds)[:2000]})
+    for f in (_ddb_pick(payload, "feats", default=[]) or []):
+        nm = _ddb_pick(f, "definition", "name")
+        if nm:
+            features.append({"n": nm, "d": str(_ddb_pick(f, "definition", "description"))[:2000]})
+    # actions: attacks carry to-hit and damage in their definition
+    for act in (_ddb_pick(payload, "actions", default=[]) or []):
+        nm = _ddb_pick(act, "name")
+        if not nm:
+            continue
+        dmg = act.get("damage") if isinstance(act.get("damage"), dict) else {}
+        dice = str(dmg.get("diceString") or "")
+        bonus = act.get("toHitBonus")
+        if dice or bonus is not None:
+            attacks.append({"n": str(nm)[:80],
+                            "b": ("%+d" % bonus) if isinstance(bonus, int) else "",
+                            "d": dice[:80]})
+
+    inv = []
+    for it in (_ddb_pick(payload, "inventory", default=[]) or []):
+        nm = _ddb_pick(it, "definition", "name")
+        if nm:
+            qty = _num(it.get("quantity"), 1, 999, 1)
+            inv.append(("%s x%d" % (nm, qty)) if qty > 1 else str(nm))
+
+    gp = _ddb_pick(payload, "currencies", "gp", default=0)
+    pp = _ddb_pick(payload, "currencies", "pp", default=0)
+    money = []
+    if _num(pp, 0, 999999): money.append("%d pp" % _num(pp, 0, 999999))
+    if _num(gp, 0, 999999): money.append("%d gp" % _num(gp, 0, 999999))
+
+    hp_max = _num(payload.get("overrideHitPoints") or _ddb_pick(payload, "baseHitPoints"), 0, 9999,
+                  _num(_ddb_pick(payload, "hitPointMaximum"), 0, 9999, 0))
+    sheet = {
+        "name": _txt(payload.get("name"), 120),
+        "player": _txt(_ddb_pick(payload, "username"), 80),
+        "species": _txt(_ddb_pick(payload, "race", "fullName")
+                        or _ddb_pick(payload, "race", "baseRaceName"), 60),
+        "background": _txt(_ddb_pick(payload, "background", "definition", "name"), 60),
+        "align": DDB_ALIGN.get(payload.get("alignmentId"), ""),
+        "klass": _txt(klass, 60),
+        "subclass": _txt(subclass, 60),
+        "level": level or 1,
+        "abilities": abil,
+        "saves": [],
+        "skills": {},
+        "hp": {"max": hp_max, "cur": _num(payload.get("currentHitPoints"), -999, 9999, hp_max), "temp": 0},
+        "ac": _num(payload.get("armorClass"), 0, 99, 10),
+        "speed": _num(_ddb_pick(payload, "race", "weightSpeeds", "normal", "walk"), 0, 999, 30),
+        "init": _num(payload.get("initiative"), -20, 20, 0),
+        "hitDice": "",
+        "spellAbility": "",
+        "spellSlots": "",
+        "features": features[:60],
+        "attacks": attacks[:40],
+        "inv": inv,
+        "gold": ", ".join(money),
+        "notes": "",
+        "mini": "",
+        "cl": "",
+    }
+    return _valid_char(sheet)
+
+
 def _load_scales():
     try:
         with open(SCALES) as fh:
@@ -433,6 +689,10 @@ def _placement_meta(v):
     nt = v.get("nt")
     if isinstance(nt, str) and nt.strip():
         out["nt"] = nt[:4000]
+    # a dungeon token placed from the Characters tab
+    ch = v.get("ch")
+    if isinstance(ch, str) and CHAR_ID.match(ch):
+        out["ch"] = ch
     return out
 
 
@@ -548,8 +808,8 @@ MIME = {".html": "text/html", ".js": "text/javascript", ".json": "application/js
 class H(http.server.BaseHTTPRequestHandler):
     server_version = "dndedit/1"
 
-    def _send(self, data, mime):
-        self.send_response(200)
+    def _send(self, data, mime, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -614,6 +874,12 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/items":
             return self._send(json.dumps({"items": _load_items(), "schema": ITEM_SCHEMA}).encode(),
                               "application/json")
+        if p == "/api/spells":
+            if not os.path.exists(SPELLS):
+                return self._send(b'{"spells":[]}', "application/json")
+            return self._send_file(SPELLS)
+        if p == "/api/characters":
+            return self._send(json.dumps({"characters": _load_chars()}).encode(), "application/json")
         if p == "/api/scales":
             return self._send(json.dumps({"scales": _load_scales()}).encode(), "application/json")
         if p == "/api/dungeons":
@@ -719,6 +985,55 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/characters":
+            clean = _valid_char(self._read_json(limit=4 << 20))
+            if clean is None:
+                return self.send_error(400)
+            chars = _load_chars()
+            for i, c in enumerate(chars):
+                if c.get("id") == clean["id"]:
+                    chars[i] = clean
+                    break
+            else:
+                chars.append(clean)
+            if len(chars) > 500:
+                return self.send_error(400)
+            try:
+                _save_chars(chars)
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps({"ok": True, "character": clean}).encode(), "application/json")
+        if u.path == "/api/characters/import":
+            body = self._read_json(limit=8 << 20)
+            if not isinstance(body, dict):
+                return self.send_error(400)
+            payload = body.get("json")
+            if payload is None:
+                url = body.get("url")
+                if not isinstance(url, str) or len(url) > 500:
+                    return self.send_error(400)
+                # only ever fetch a DnD Beyond character: no arbitrary URLs
+                part = urllib.parse.urlparse(url)
+                if part.scheme != "https" or part.hostname not in DDB_HOSTS:
+                    return self._send(json.dumps({"error": "only DnD Beyond URLs are supported"}).encode(),
+                                      "application/json", status=400)
+                # a sheet link (…/characters/12345) is HTML: ask the service for JSON
+                m = re.search(r"/characters/(\d+)", part.path) or re.fullmatch(r"(\d+)", url.strip())
+                if m:
+                    url = "https://character-service.dndbeyond.com/character/v5/character/" + m.group(1)
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
+                    with urllib.request.urlopen(req, timeout=15) as fh:
+                        payload = json.loads(fh.read(4 << 20))
+                except Exception as exc:
+                    return self._send(json.dumps({"error": "fetch failed: %s" % exc}).encode(),
+                                      "application/json", status=502)
+            sheet = _ddb_import(payload)
+            if sheet is None:
+                return self._send(json.dumps({"error": "could not read that character"}).encode(),
+                                  "application/json", status=400)
+            sheet["id"] = "ch" + uuid.uuid4().hex[:10]
+            return self._send(json.dumps({"ok": True, "character": sheet}).encode(), "application/json")
         if u.path == "/api/items":
             clean = _valid_item(self._read_json())
             if clean is None:
@@ -911,6 +1226,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 pass
             except OSError:
                 return self.send_error(500)
+            return self._send(b'{"ok": true}', "application/json")
+        if u.path.startswith("/api/characters/"):
+            cid = urllib.parse.unquote(u.path[len("/api/characters/"):]).split("/")[0]
+            if not CHAR_ID.match(cid):
+                return self.send_error(400)
+            chars = _load_chars()
+            left = [c for c in chars if c.get("id") != cid]
+            if len(left) != len(chars):
+                try:
+                    _save_chars(left)
+                except OSError:
+                    return self.send_error(500)
             return self._send(b'{"ok": true}', "application/json")
         if u.path.startswith("/api/items/"):
             iid = urllib.parse.unquote(u.path[len("/api/items/"):]).split("/")[0]

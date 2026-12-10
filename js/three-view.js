@@ -258,7 +258,13 @@ export function fpCells(it, key){
     sx = it._fp[0] * DU; sz = it._fp[1] * DU;
   } else return [2, 2];
   const sc = key ? modelScale(key) : 1;
-  return [Math.max(1, Math.round(sx * sc / HU)), Math.max(1, Math.round(sz * sc / HU))];
+  const cells = [Math.max(1, Math.round(sx * sc / HU)), Math.max(1, Math.round(sz * sc / HU))];
+  // A miniature occupies a 1 inch square (2 half-cells) on the grid, even when
+  // its mesh is small: the model is drawn at 30 mm and miniatures are placed on
+  // whole inches, so a 1-cell footprint made them hard to click and inconsistent
+  // with the whole-inch placement rule.
+  if (it && it.k === "mini") return [Math.max(2, cells[0]), Math.max(2, cells[1])];
+  return cells;
 }
 
 export function geomFor(key){

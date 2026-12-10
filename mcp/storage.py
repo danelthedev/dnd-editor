@@ -47,7 +47,7 @@ def load_layout(did):
                       "rot": v.get("r", 0), "fp": footprint(v["k"]) or [2, 2],
                       "kind": item.get("k"),
                       # per-object annotations (tag, colour, inventory, notes) ride along
-                      "meta": {mk: v[mk] for mk in ("nm", "cl", "inv", "nt", "_id") if mk in v}})
+                      "meta": {mk: v[mk] for mk in ("nm", "cl", "inv", "nt", "_id", "ch") if mk in v}})
     for s in (raw.get("standees") or []):
         item = item_of(s.get("k", ""))
         if not item:
@@ -55,7 +55,7 @@ def load_layout(did):
         standees.append({"model": s["k"], "name": item["n"], "x": s["x"] * scale,
                          "z": s["z"] * scale, "rot": s.get("r", 0),
                          "fp": footprint(s["k"]) or [2, 2], "kind": item.get("k"),
-                         "meta": {mk: s[mk] for mk in ("nm", "cl", "inv", "nt", "_id") if mk in s}})
+                         "meta": {mk: s[mk] for mk in ("nm", "cl", "inv", "nt", "_id", "ch") if mk in s}})
     return {"name": raw.get("name", ""), "tiles": tiles, "standees": standees}
 
 

@@ -9,6 +9,7 @@ import { render, updateMeta } from './library.js';
 import './settings.js';
 import { refreshChatPill } from './dchat.js';
 import { loadItems, refreshItemFilters } from './itemdb.js';
+import { loadChars, refreshCharFilters } from './characters.js';
 import { clearMesh } from './three-view.js';
 import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
@@ -60,6 +61,7 @@ function syncFilterUI(){
 }
 
 let itemsLoaded = false;
+let charsLoaded = false;
 
 function setTab(tab){
   if (state.tab && state.tab !== tab){
@@ -76,6 +78,12 @@ function setTab(tab){
   $("tab-characters").classList.toggle("on", tab === "characters");
   $("itemsTab").hidden = tab !== "items";
   $("itemFilters").hidden = tab !== "items";
+  $("charFilters").hidden = tab !== "characters";
+  if (tab === "characters" && !charsLoaded){
+    charsLoaded = true;
+    refreshCharFilters();
+    loadChars();
+  }
   $("charsTab").hidden = tab !== "characters";
   if (tab === "items" && !itemsLoaded){
     itemsLoaded = true;
