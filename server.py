@@ -265,6 +265,30 @@ def _open_cmd(path):
     return None
 
 
+COLOR_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _placement_meta(v):
+    """Per-object annotations the editor keeps next to a piece: name, colour,
+    carried inventory, DM notes. Everything is optional and sanitised."""
+    out = {}
+    nm = v.get("nm")
+    if isinstance(nm, str) and nm.strip():
+        out["nm"] = nm.strip()[:60]
+    cl = v.get("cl")
+    if isinstance(cl, str) and COLOR_HEX.match(cl):
+        out["cl"] = cl.lower()
+    iv = v.get("inv")
+    if isinstance(iv, list):
+        items = [str(x).strip()[:80] for x in iv if isinstance(x, str) and str(x).strip()][:40]
+        if items:
+            out["inv"] = items
+    nt = v.get("nt")
+    if isinstance(nt, str) and nt.strip():
+        out["nt"] = nt[:4000]
+    return out
+
+
 def _valid_dungeon(d):
     if not isinstance(d, dict):
         return None
@@ -291,6 +315,7 @@ def _valid_dungeon(d):
         if r not in (0, 90, 180, 270):
             return None
         cell = {"k": kk, "r": r}
+        cell.update(_placement_meta(v))
         pid = v.get("_id")
         if isinstance(pid, str) and PID.match(pid):
             cell["_id"] = pid
@@ -313,6 +338,7 @@ def _valid_dungeon(d):
         if abs(x) > 128 or abs(z) > 128:
             return None
         sd = {"k": kk, "r": r, "x": x, "z": z}
+        sd.update(_placement_meta(s))
         pid = s.get("_id")
         if isinstance(pid, str) and PID.match(pid):
             sd["_id"] = pid
@@ -411,7 +437,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return self._send_file(ap)
         if p == "/api/index":
             idx = os.path.join(HERE, "index.json")
-            if not os.path.exists(idx) or time.time() - os.path.getmtime(idx) > 2:
+            # rebuild only when the file is missing or explicitly asked for:
+            # rescanning on every request (the old 2s mtime rule) blocked the
+            # server and rewrote 3.5 MB for no reason
+            refresh = "refresh=1" in (u.query or "")
+            if not os.path.exists(idx) or refresh:
                 try:
                     rebuild_index()
                 except Exception:

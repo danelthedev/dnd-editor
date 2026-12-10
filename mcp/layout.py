@@ -1,7 +1,7 @@
 """Dungeon layout model: cells, roles, connectivity, validation and room composition."""
 from .config import CELL_LIMIT, HGRID, INVENTORY, LOCK_TAGS, STD_LIMIT, TILE_KINDS, load_json
 from .library import (
-    SOLID_ROLES, corner_rot, describe, fp_exact, footprint,
+    SOLID_ROLES, corner_rot, describe, fp_exact,
     index, item_of, orient_for, role_of,
     rot_fp, rot_side,
 )

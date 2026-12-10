@@ -4,7 +4,6 @@ import os
 import re
 import struct
 from .config import BASE, CUSTOM
-from .stl import _bbox, _read_tris, _scene_tris
 from .library import footprint, item_of, role_of
 
 

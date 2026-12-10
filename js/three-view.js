@@ -3,10 +3,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
-import { showInfo, fmt, $ } from './util.js';
-import { invKey, sel, customs, dItem, scales } from './state.js';
+import { showInfo, $ } from './util.js';
+import { customs, dItem, scales } from './state.js';
 import { DU, HU } from './config.js';
-import { isStandee } from './items.js';
 
 const sizeCache = new Map();
 

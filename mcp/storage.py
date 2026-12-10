@@ -45,14 +45,17 @@ def load_layout(did):
             continue
         tiles.append({"model": v["k"], "name": item["n"], "x": x, "z": z,
                       "rot": v.get("r", 0), "fp": footprint(v["k"]) or [2, 2],
-                      "kind": item.get("k")})
+                      "kind": item.get("k"),
+                      # per-object annotations (tag, colour, inventory, notes) ride along
+                      "meta": {mk: v[mk] for mk in ("nm", "cl", "inv", "nt", "_id") if mk in v}})
     for s in (raw.get("standees") or []):
         item = item_of(s.get("k", ""))
         if not item:
             continue
         standees.append({"model": s["k"], "name": item["n"], "x": s["x"] * scale,
                          "z": s["z"] * scale, "rot": s.get("r", 0),
-                         "fp": footprint(s["k"]) or [2, 2], "kind": item.get("k")})
+                         "fp": footprint(s["k"]) or [2, 2], "kind": item.get("k"),
+                         "meta": {mk: s[mk] for mk in ("nm", "cl", "inv", "nt", "_id") if mk in s}})
     return {"name": raw.get("name", ""), "tiles": tiles, "standees": standees}
 
 
@@ -84,13 +87,15 @@ def layout_from_args(args):
 def write_layout(did, name, tiles, standees):
     cells = {}
     for t in tiles:
-        cells["%d,%d" % (t["x"], t["z"])] = {"k": t["model"], "r": t["rot"]}
-    payload = {
-        "name": name,
-        "v": 2,
-        "cells": cells,
-        "standees": [{"k": s["model"], "r": s["rot"], "x": s["x"], "z": s["z"]} for s in standees],
-    }
+        cell = {"k": t["model"], "r": t["rot"]}
+        cell.update(t.get("meta") or {})
+        cells["%d,%d" % (t["x"], t["z"])] = cell
+    sd = []
+    for s in standees:
+        rec = {"k": s["model"], "r": s["rot"], "x": s["x"], "z": s["z"]}
+        rec.update(s.get("meta") or {})
+        sd.append(rec)
+    payload = {"name": name, "v": 2, "cells": cells, "standees": sd}
     backup_design(did)
     dest = os.path.join(DUNGEONS, did)
     os.makedirs(dest, exist_ok=True)

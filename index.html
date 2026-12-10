@@ -24,7 +24,7 @@ body.noleft #tabs #collapseL{order:-1;flex:0 0 30px;height:30px;writing-mode:hor
 body.noleft #left,body.noright #needsWin{cursor:pointer}
 body.noleft #tabs{cursor:default}
 body.noright #needsWin{width:34px;min-width:34px;max-width:34px}
-body.noright #needs{display:none}
+body.noright #needs,body.noright #npills{display:none}
 body.noright #needsHead{justify-content:center;padding:8px 0}
 #tabs{display:flex;border-bottom:1px solid var(--line)}
 #tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;color:var(--dim);padding:9px 6px;cursor:pointer;font-size:13px}
@@ -177,7 +177,7 @@ body:not([data-tab="tiles"]) #tree .edit,body:not([data-tab="tiles"]) #tree .del
 #view canvas{display:block;width:100%;height:100%}
 #preview{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#0e1013}
 #preview img{max-width:95%;max-height:95%}
-#load{position:absolute;top:10px;left:12px;color:var(--acc);font-size:12px;display:none}
+#load{position:absolute;top:8px;left:50%;transform:translateX(-50%);z-index:12;color:var(--acc);font-size:12px;background:rgba(14,16,19,.82);padding:2px 10px;border-radius:10px;white-space:nowrap;pointer-events:none;display:none}
 .f .inv{position:absolute;right:6px;top:4px;color:#8fd18f;font-size:11px;white-space:nowrap}
 #invonly,#invonly2{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:20px;padding:7px 12px;cursor:pointer;font-size:12px;justify-self:start}
 #invonly.on,#invonly2.on{color:#0b0e11;background:#8fd18f;border-color:#8fd18f}
@@ -202,9 +202,11 @@ body:not([data-tab="tiles"]) #tree .edit,body:not([data-tab="tiles"]) #tree .del
 #printTog{background:none;border:0;color:var(--dim);cursor:pointer;font-size:13px;padding:0 4px}
 #printTog:hover{color:var(--acc)}
 #printList{flex:1;min-height:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;padding:0;font-size:12px;overflow:hidden}
-.ppcol{display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:2px 10px 10px;border-right:1px solid var(--line)}
+.ppcol{display:flex;flex-direction:column;min-height:0;padding:0 10px 4px;border-right:1px solid var(--line)}
 .ppcol:last-child{border-right:0}
-.ppcat{color:var(--txt);font-weight:600;margin:6px 0 3px;position:sticky;top:0;background:var(--panel);padding:2px 0}
+/* header and rows are separate boxes: the header never scrolls, so no sticky */
+.ppcat{color:var(--txt);font-weight:600;flex:0 0 auto;padding:6px 0 3px;border-bottom:1px solid #23272e}
+.pprows{flex:1;min-height:0;overflow-y:auto}
 .ppcat span{color:var(--dim);font-weight:400;font-size:11px}
 .pprow{display:flex;gap:8px;padding:2px 0;align-items:baseline;border-bottom:1px solid #23272e}
 .pprow .pn{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--txt)}
@@ -223,9 +225,43 @@ body:not([data-tab="tiles"]) #tree .edit,body:not([data-tab="tiles"]) #tree .del
 body.noright #needsHead{display:flex}
 #needsSum{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #needsTog{color:var(--dim)}
-#needsWin.closed #needs{display:none}
-#needsWin #needs{border-top:1px solid var(--line);padding:6px 8px 8px;overflow-y:auto;overflow-x:hidden;font-size:12px;min-width:0;flex:1}
-#npills{display:flex;gap:4px;margin-bottom:6px;position:sticky;top:0;background:rgba(29,32,38,.98);padding-bottom:4px;z-index:1}
+#needsWin.closed #needs,#needsWin.closed #npills{display:none}
+/* the pill row is a header of its own: it never scrolls, so it needs no sticky */
+#npills{display:flex;gap:4px;padding:6px 8px;background:var(--panel);border-top:1px solid var(--line);flex:0 0 auto}
+#npills:empty{display:none}
+#needsWin #needs{padding:2px 8px 8px;overflow-y:auto;overflow-x:hidden;font-size:12px;min-width:0;flex:1;min-height:76px}
+/* single-object inspector: the outliner keeps the top half, this takes the bottom */
+#objPane{flex:0 0 auto;height:50%;min-height:90px;overflow-y:auto;padding:6px 8px 8px;font-size:12px;display:flex;flex-direction:column;gap:6px;background:var(--panel)}
+#objPane[hidden]{display:none}
+body.noright #objPane,body.noright #rzN{display:none}
+/* split grip between the outliner and the object inspector */
+#rzN{flex:0 0 auto;height:7px;cursor:row-resize;background:var(--panel);position:relative;touch-action:none}
+#rzN[hidden]{display:none}
+#rzN::before{content:"";position:absolute;left:0;right:0;top:3px;border-top:1px solid var(--line)}
+#rzN span{position:absolute;left:50%;top:2px;width:34px;height:3px;margin-left:-17px;border-radius:2px;background:#3a4150}
+#rzN:hover::before,#rzN.drag::before{border-top-color:var(--acc)}
+#rzN:hover span,#rzN.drag span{background:var(--acc)}
+.obtitle{color:var(--dim);display:flex;gap:6px;align-items:center;font-size:11px}
+.obtitle b{color:var(--txt);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obrow{display:grid;gap:3px}
+.obrow>label{color:var(--dim);font-size:11px}
+.obrow input[type=text],.obrow textarea{background:#111418;border:1px solid var(--line);color:var(--txt);border-radius:5px;padding:4px 6px;font:inherit;font-size:12px;min-width:0}
+.obrow textarea{resize:vertical;min-height:52px}
+.obrow input:focus,.obrow textarea:focus{outline:none;border-color:var(--acc)}
+.obcolorRow{display:flex;gap:6px;align-items:center}
+.obcolorRow input[type=color]{width:34px;height:24px;padding:0;border:1px solid var(--line);background:#111418;border-radius:5px;cursor:pointer}
+.obcolorRow button{background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:5px;padding:3px 8px;font-size:11px;cursor:pointer}
+.obcolorRow button:hover{color:var(--acc);border-color:var(--acc)}
+.obinv{display:flex;flex-wrap:wrap;gap:4px}
+.obinv:empty{display:none}
+.obit{display:flex;align-items:center;gap:4px;background:#111418;border:1px solid var(--line);border-radius:10px;padding:1px 4px 1px 8px;font-size:11px;color:var(--txt)}
+.obit span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.obit button{background:none;border:0;color:var(--dim);cursor:pointer;font-size:12px;line-height:1;padding:0 2px}
+.obit button:hover{color:#ff5c5c}
+.obadd{display:flex;gap:4px}
+.obadd input{flex:1}
+.obadd button{background:#111418;border:1px solid var(--acc);color:var(--acc);border-radius:5px;padding:3px 9px;cursor:pointer;font-size:12px}
+.obadd button:hover{background:#1b2733;color:#fff}
 .npill{flex:1;display:flex;align-items:center;justify-content:center;gap:5px;background:#111418;color:var(--dim);border:1px solid var(--line);border-radius:14px;padding:3px 6px;cursor:pointer;font-size:11px}
 .npill.on{color:#0b0e11;background:var(--acc);border-color:var(--acc)}
 .npc{font-size:10px;opacity:.75}
@@ -239,7 +275,6 @@ body.noright #needsHead{display:flex}
 .nf:hover .ngx,.nf:hover .ngsub{opacity:1}
 .ngsub:hover{color:var(--acc);background:#22303c}
 .ngx:hover{color:#ff9c9c;background:#3a2226}
-.npill.nadd{flex:0 0 auto;padding:3px 8px;font-weight:600}
 .npill.ncol{flex:0 0 auto;padding:2px 4px;background:none;border:0;color:var(--dim);font-size:12px}
 .npill.ncol:hover{color:var(--acc)}
 .nfolder.collapsed .nh{display:none}
@@ -321,7 +356,10 @@ body.noright #needsHead{display:flex}
 <button id="clipTog" title="show clip markers" hidden>show clips</button>
 <div id="needsWin" hidden>
   <div id="needsHead"><button id="collapseR" title="show outliner">‹</button></div>
+  <div id="npills"></div>
   <div id="needs"></div>
+  <div id="rzN" hidden><span></span></div>
+  <div id="objPane" hidden></div>
 </div>
 <button id="dchatTog" title="generate a dungeon with AI" hidden>AI</button>
 <div id="dchat" hidden>

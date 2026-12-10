@@ -4,10 +4,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { $, escA, showInfo } from './util.js';
 import { CONN, CONN_NAMES } from './config.js';
-import { state, customs, byPath, dItem, favs } from './state.js';
+import { state, customs, byPath, favs } from './state.js';
 import { dispLabel, fpOf, nameHTML } from './items.js';
 import { apiSaveCustom, apiGenerateTile } from './api.js';
-import { assemble, getGeo, tickHooks } from './three-view.js';
+import { assemble, tickHooks } from './three-view.js';
 import { render } from './library.js';
 
 export let prevR = null, prevS = null, prevC = null, prevCtl = null, prevGroup = null, prevTimer = 0, hoverPick = null;

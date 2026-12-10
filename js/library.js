@@ -4,8 +4,8 @@
 // so the cycles are safe.
 import { $, esc, fmt, showInfo } from './util.js';
 import { COL_LABEL, CONN, CONN_NAMES } from './config.js';
-import { nameHTML, pillsOf } from './items.js';
-import { state, curFx, curFy, colOrder, favs, saveFavs, inv, invKey, invCount, scales, sel, setSel, setCustoms, customItems, keyOf, dItem, byPath, customs, inTab } from './state.js';
+import { nameHTML } from './items.js';
+import { state, curFx, curFy, colOrder, favs, saveFavs, inv, invKey, invCount, sel, setSel, setCustoms, customItems, keyOf, dItem, customs, inTab } from './state.js';
 import { apiSetInv, apiDeleteCustom } from './api.js';
 import { loadSTL, loadCustom, clearMesh } from './three-view.js';
 import { setBrush } from './dungeon.js';

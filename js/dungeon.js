@@ -3,11 +3,10 @@
 import * as THREE from 'three';
 import { DU, DGRID, HU, HGRID, LOCK_TAGS, TILEISH } from './config.js';
 import { $, key2rc, covers, cellPos, rotFP } from './util.js';
-import { state, inv, setSel, dItem, invKey, sel } from './state.js';
-import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
+import { state, inv, dItem, invKey, sel } from './state.js';
+import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, geomSize, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
 import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
-import { apiListDungeons, apiGetDungeon, apiSaveDungeon, apiDeleteDungeon } from './api.js';
 
 const tileTops = new Map();
 
@@ -88,6 +87,7 @@ export function loadGenerated(layout){
   }
   undoStack.length = 0;
   redoStack.length = 0;
+  layoutRev++;
   selection = [];
   $("dname").value = dcur.name;
   dirty = true;
@@ -103,7 +103,14 @@ export function currentLayout(){
   return {
     name: dcur.name || "",
     cells: dcur.cells,
-    standees: (dcur.standees || []).map(s => ({k: s.k, r: s.r || 0, x: s.x, z: s.z})),
+    standees: (dcur.standees || []).map(s => {
+      const o = {k: s.k, r: s.r || 0, x: s.x, z: s.z};
+      if (s.nm) o.nm = s.nm;
+      if (s.cl) o.cl = s.cl;
+      if (s.inv) o.inv = s.inv;
+      if (s.nt) o.nt = s.nt;
+      return o;
+    }),
   };
 }
 
@@ -180,7 +187,7 @@ function buildGrid(){
 
 export const CLIP_KEY = "tiles/bases/clips/OpenLOCK_Clip_v5.4.stl";
 
-export let showClips = true;
+export let showClips = false;
 
 export const clipMeshes = [];
 
@@ -195,6 +202,27 @@ const ghostBoxMat = new THREE.MeshBasicMaterial({color: 0x7cc4ff, transparent: t
 const ghostMeshMat = new THREE.MeshStandardMaterial({color: 0x9fb4cc, transparent: true, opacity: 0.55, depthWrite: false});
 
 // Clip markers depend on the whole layout, so they are rebuilt on their own.
+// Cheap clip update for the drag loop: same spot count -> move the meshes,
+// otherwise fall back to a rebuild.
+function syncClips(){
+  if (!showClips){ for (const m of clipMeshes) m.visible = false; return; }
+  const {spots} = dungeonStats();
+  if (spots.length !== clipMeshes.length){ refreshClips(); return; }
+  const cg = geomReady.get(CLIP_KEY);
+  let clipLong = "x";
+  if (cg){
+    cg.computeBoundingBox();
+    const csz = cg.boundingBox.getSize(new THREE.Vector3());
+    clipLong = csz.x >= csz.z ? "x" : "z";
+  }
+  for (let i = 0; i < spots.length; i++){
+    const s = spots[i], m = clipMeshes[i];
+    m.position.set(s.x, 4, s.z);
+    if (cg) m.rotation.y = s.nd !== clipLong ? Math.PI / 2 : 0;
+    m.visible = true;
+  }
+}
+
 function refreshClips(){
   if (!dgrp || !dcur){ clipMeshes.length = 0; return; }
   for (const m of clipMeshes) dgrp.remove(m);
@@ -232,6 +260,7 @@ async function addPieceMesh(pl, x, z){
     m.userData.pl = pl;
     dmesh.set(pl, m);
     dgrp.add(m);
+    paintPlacement(pl);
     return;
   }
   const g = await geomFor(pl.k);
@@ -247,6 +276,7 @@ async function addPieceMesh(pl, x, z){
   m.userData.pl = pl;
   dmesh.set(pl, m);
   dgrp.add(m);
+  paintPlacement(pl);
 }
 
 function removePieceMesh(pl){
@@ -260,73 +290,115 @@ export async function renderDungeon(){
   const t = ++dToken;
   if (!dgrp){ dgrp = new THREE.Group(); scene.add(dgrp); }
   dgrp.clear();
-  tileTops.clear();
-  if (!dcur){ renderNeeds(); return; }
-  primeGeometry(CLIP_KEY);
-  const jobs = [];
-  for (const [k, pl] of Object.entries(dcur.cells)){
-    const [x, z] = key2rc(k);
-    const it = dItem(pl.k);
-    const fp = rotFP(it ? fpCells(it, pl.k) : [2, 2], pl.r);
-    const [wx, wz] = cellPos(x, z, fp);
-    if (!it || (it.e !== ".stl" && it.r !== "custom")){
-      const m = new THREE.Mesh(new THREE.BoxGeometry(fp[0] * HU, 8, fp[1] * HU),
-        new THREE.MeshBasicMaterial({color: 0xff5c5c, wireframe: true}));
-      m.position.set(wx, 4, wz); m.userData.tile = true; dgrp.add(m); continue;
-    }
-    jobs.push(geomFor(pl.k).then(g => ({g, pl, x, z})));
-  }
-  for (const s of (dcur.standees || [])){
-    const it = dItem(s.k);
-    const fp = rotFP(it ? fpCells(it, s.k) : [2, 2], s.r);
-    const [wx, wz] = cellPos(s.x, s.z, fp);
-    if (!it || it.e !== ".stl"){
-      const m = new THREE.Mesh(new THREE.BoxGeometry(fp[0] * HU, 8, fp[1] * HU),
-        new THREE.MeshBasicMaterial({color: 0xff5c5c, wireframe: true}));
-      m.position.set(wx, supportAt(s.x, s.z, fp) + 4, wz); dgrp.add(m); continue;
-    }
-    jobs.push(geomFor(s.k).then(g => ({g, pl: s, x: s.x, z: s.z})));
-  }
-  const built = await Promise.all(jobs);
-  if (t !== dToken) return;
   dmesh.clear();
   tileTops.clear();
-  for (const {g, pl, x, z} of built){
-    if (!g) continue;
-    const ti = dItem(pl.k);
-    if (!ti || isStandee(ti)) continue;
-    g.computeBoundingBox();
-    tileTops.set(x + "," + z, g.boundingBox.max.y);
+  clipMeshes.length = 0;
+  panePid = null;                 // the board was rebuilt: re-read the object
+  if (!dcur){ renderNeeds(); renderObjPane(); return; }
+  primeGeometry(CLIP_KEY);
+
+  // tiles first (they set the stack heights), then standees on top of them
+  const plan = [];
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    const [x, z] = key2rc(k);
+    plan.push({pl, x, z, tile: true});
   }
-  for (const {g, pl, x, z} of built){
-    const it = dItem(pl.k);
-    if (!it) continue;
-    const fp = rotFP(fpCells(it, pl.k), pl.r);
-    const [wx, wz] = cellPos(x, z, fp);
-    if (!g){
-        const m = new THREE.Mesh(new THREE.BoxGeometry(fp[0] * HU, 8, fp[1] * HU),
-        new THREE.MeshBasicMaterial({color: 0xff5c5c, wireframe: true}));
-      m.position.set(wx, isStandee(it) ? supportAt(x, z, fp) + 4 : 4, wz);
-      if (!isStandee(it)) m.userData.tile = true;
-      dgrp.add(m); continue;
+  for (const s of (dcur.standees || [])) plan.push({pl: s, x: s.x, z: s.z, tile: false});
+
+  const load = $("load");
+  const total = plan.length;
+  const showLoad = (text) => {
+    if (!load) return;
+    load.textContent = text;
+    load.style.display = text ? "block" : "none";
+  };
+  showLoad(total ? `loading ${total} pieces…` : "");
+
+  let done = 0;
+  for (const p of plan){
+    if (t !== dToken) return;                       // a newer render took over
+    const g = await geomFor(p.pl.k);
+    if (t !== dToken) return;
+    addPlacementMesh(p, g);
+    done++;
+    if (done % 4 === 0 || done === total){
+      showLoad(done < total ? `loading ${done}/${total}…` : "");
+      await new Promise(r => setTimeout(r, 0));      // let the browser paint
     }
-    const m = new THREE.Mesh(g, matFor(it));
-    m.rotation.y = -pl.r * Math.PI / 180;
-    const sc = isStandee(it) ? modelScale(pl.k) : 1;
-    m.scale.setScalar(sc);
-    let py = 0;
-    if (isStandee(it)) py = supportAt(x, z, fp);
-    else { g.computeBoundingBox(); tileTops.set(x + "," + z, g.boundingBox.max.y); m.userData.tile = true; }
-    m.position.set(wx, py, wz);
-    m.userData.pl = pl;
-    dmesh.set(pl, m);
-    dgrp.add(m);
   }
+  if (t !== dToken) return;
+  showLoad("");
+  await new Promise(r => requestAnimationFrame(r));   // the board is visible first
+  if (t !== dToken) return;
   refreshClips();
   renderNeeds();
   updateSelection();
   paintSelectionRows();
 }
+
+let realTimer = 0;
+// Add meshes only for placements that have none. Used by the drag loop, where a
+// full renderDungeon() per pointermove is what made the map appear to reload.
+function buildMissing(){
+  const want = [];
+  for (const [k, pl] of Object.entries(dcur.cells)){
+    if (isStandee(dItem(pl.k))) continue;
+    if (!dmesh.has(pl)){ const [x, z] = key2rc(k); want.push({pl, x, z, tile: true}); }
+  }
+  for (const st of (dcur.standees || [])){
+    if (!dmesh.has(st)) want.push({pl: st, x: st.x, z: st.z, tile: false});
+  }
+  if (!want.length) return;
+  let needReal = false;
+  for (const p of want){
+    const g = geomReady.get(p.pl.k) || null;
+    addPlacementMesh(p, g);
+    if (!g){ needReal = true; primeGeometry(p.pl.k); }
+  }
+  // geometry still loading: one debounced real render, never one per frame
+  if (needReal && !realTimer){
+    realTimer = setTimeout(() => {
+      realTimer = 0;
+      if (dcur && syncMeshes()) renderDungeon();
+    }, 150);
+  }
+}
+
+// One placement -> one mesh. Split out so the loader can add pieces as they
+// arrive instead of freezing until every STL is parsed.
+function addPlacementMesh(p, g){
+  const it = dItem(p.pl.k);
+  const fp = rotFP(it ? fpCells(it, p.pl.k) : [2, 2], p.pl.r);
+  const [wx, wz] = cellPos(p.x, p.z, fp);
+  if (!it || (p.tile ? (it.e !== ".stl" && it.r !== "custom") : it.e !== ".stl") || !g){
+    const m = new THREE.Mesh(new THREE.BoxGeometry(fp[0] * HU, 8, fp[1] * HU),
+      new THREE.MeshBasicMaterial({color: 0xff5c5c, wireframe: true}));
+    m.position.set(wx, p.tile ? 4 : supportAt(p.x, p.z, fp) + 4, wz);
+    if (p.tile) m.userData.tile = true;
+    m.userData.pl = p.pl;
+    dmesh.set(p.pl, m);          // so it can be dragged like a real piece
+    dgrp.add(m);
+    paintPlacement(p.pl);
+    return;
+  }
+  const standee = isStandee(it);
+  const m = new THREE.Mesh(g, matFor(it));
+  m.rotation.y = -p.pl.r * Math.PI / 180;
+  m.scale.setScalar(standee ? modelScale(p.pl.k) : 1);
+  let py = 0;
+  if (standee) py = supportAt(p.x, p.z, fp);
+  else {
+    g.computeBoundingBox();
+    tileTops.set(p.x + "," + p.z, g.boundingBox.max.y);
+    m.userData.tile = true;
+  }
+  m.position.set(wx, py, wz);
+  m.userData.pl = p.pl;
+  dmesh.set(p.pl, m);
+  dgrp.add(m);
+  paintPlacement(p.pl);
+}
+
 
 function joinable(it){
   if (!it) return false;
@@ -335,7 +407,13 @@ function joinable(it){
   return !it.t.some(t => LOCK_TAGS.includes(t));
 }
 
+let statsCache = null, statsRev = -1;
+let layoutRev = 0;
+
+export function bumpLayout(){ layoutRev++; }
+
 export function dungeonStats(){
+  if (statsCache && statsRev === layoutRev) return statsCache;
   const need = new Map(), occ = new Map();
   for (const [k, pl] of Object.entries(dcur ? dcur.cells : {})){
     need.set(pl.k, (need.get(pl.k) || 0) + 1);
@@ -369,7 +447,9 @@ export function dungeonStats(){
     spots.push({x: (s.sx / s.n - HGRID / 2) * HU, z: (s.sz / s.n - HGRID / 2) * HU, a, b, nd: s.nd});
     clips++;
   }
-  return {need, clips, spots};
+  statsCache = {need, clips, spots};
+  statsRev = layoutRev;
+  return statsCache;
 }
 
 // ---------- outliner (right sidebar) ----------
@@ -398,7 +478,9 @@ try {
   }
   // drop dangling parents (a deleted ancestor would orphan the subtree)
   const ids = new Set(needsGroups.map(g => g.id));
-  for (const g of needsGroups) if (g.parent && !ids.has(g.parent)) g.parent = null;
+  for (const g of needsGroups.slice(1)) if (g.parent && !ids.has(g.parent)) g.parent = needsGroups[0].id;
+  // older layouts could have several top-level groups: nest them under the root
+  for (const g of needsGroups.slice(1)) if (!g.parent || g.id === needsGroups[0].id) g.parent = needsGroups[0].id;
 } catch (e) {}
 function savePrefs(){
   try {
@@ -476,6 +558,7 @@ function movePidsToGroup(pids, id){
 }
 
 function addNeedsGroup(name, parent){
+  parent = parent || needsGroups[0].id;             // everything nests under the root
   const id = "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
   const siblings = needsGroups.filter(g => (g.parent || null) === (parent || null)).length;
   needsGroups.push({id, name: name || "Group " + (siblings + 1), parent: parent || null, keys: []});
@@ -495,16 +578,22 @@ function renameNeedsGroup(id, name){
 }
 
 function removeNeedsGroup(id){
-  const i = needsGroups.findIndex(g => g.id === id);
-  if (i < 0) return false;
-  const gone = needsGroups[i];
-  // children climb to the deleted group's parent, pieces fall back home
-  for (const g of needsGroups) if (g.parent === id) g.parent = gone.parent;
-  needsGroups.splice(i, 1);
+  const gone = needsGroups.find(g => g.id === id);
+  if (!gone || !gone.parent) return false;          // the root group stays
+  // the whole subtree goes: the group, every subgroup, and their pieces
+  const doomed = [id];
+  for (let i = 0; i < doomed.length; i++){
+    for (const g of needsGroups) if (g.parent === doomed[i] && !doomed.includes(g.id)) doomed.push(g.id);
+  }
+  const set = new Set(doomed);
+  const home = needsGroups.find(g => g.id === gone.parent);
+  for (const g of needsGroups){
+    if (!set.has(g.id)) continue;
+    needsCollapsed.delete(g.id);
+    for (const k of g.keys) if (home && !home.keys.includes(k)) home.keys.push(k);
+  }
+  needsGroups = needsGroups.filter(g => !set.has(g.id));
   if (!needsGroups.length) needsGroups.push({id: "all", name: "Pieces", parent: null, keys: []});
-  const home = needsGroups[0];
-  for (const k of gone.keys) if (!home.keys.includes(k)) home.keys.push(k);
-  needsCollapsed.delete(id);
   savePrefs();
   renderNeeds();
   return true;
@@ -588,7 +677,7 @@ function renderGroup(g, rows, depth, out){
       `<span class='nfn' title="double-click to rename">${escHTML(g.name)}</span>` +
       `<span class='ngc'>${total}</span>` +
       `<span class='ngsub' data-sub='${g.id}' title="new sub-group">+</span>` +
-      (needsGroups.length > 1 ? `<span class='ngx' data-del='${g.id}' title="delete group">×</span>` : "") +
+      (g.parent ? `<span class='ngx' data-del='${g.id}' title="delete group and its subgroups">×</span>` : "") +
     `</div>`
   );
   for (const r of mine){
@@ -596,7 +685,7 @@ function renderGroup(g, rows, depth, out){
     out.push(
       `<div class='nr${r.miss ? " missrow" : ""}' data-pid="${escHTML(r.pid)}" draggable='true' ` +
       `title="${escHTML(r.k)}">` +
-        `<span class='nm2'>${escHTML(r.label)}</span>` +
+        `<span class='nm2'>${escHTML(r.pl.nm ? r.label + " - '" + r.pl.nm + "'" : r.label)}</span>` +
       `</div>`);
   }
   if (!mine.length && !kids.length) out.push(`<div class='nh'>drag pieces here</div>`);
@@ -622,7 +711,7 @@ export function renderNeeds(){
     const n = rows.filter(r => r.kind === c).length;
     return `<button class='npill${needsPills[c] ? " on" : ""}' data-cat="${c}">${c}` +
       `<span class='npc'>${n}</span></button>`;
-  }).join("") + `<button class='npill nadd' id='ngAdd' title="new group">+</button>`;
+  }).join("");
 
   const visible = rows.filter(r => needsPills[r.kind]);
   rowOrder = [];
@@ -630,15 +719,15 @@ export function renderNeeds(){
   const out = [];
   for (const g of roots) renderGroup(g, visible, 0, out);
   const body = out.join("") || "<div class='nh'>nothing shown</div>";
-  el.innerHTML = `<div id='npills'>${pills}</div>` + body;
+  const pillBox = $("npills");
+  if (pillBox) pillBox.innerHTML = pills;
+  el.innerHTML = body;
 
-  el.querySelectorAll(".npill[data-cat]").forEach(b => b.onclick = e => {
+  (pillBox || el).querySelectorAll(".npill[data-cat]").forEach(b => b.onclick = e => {
     e.stopPropagation();
     toggleNeedsCat(b.dataset.cat);
   });
-  const add = el.querySelector("#ngAdd");
-  if (add) add.onclick = e => { e.stopPropagation(); addNeedsGroup(); };
-  const col = el.querySelector("#ngCol");
+  const col = (pillBox || el).querySelector("#ngCol");
   if (col) col.onclick = e => {
     e.stopPropagation();
     document.dispatchEvent(new CustomEvent("dnd:toggle-right"));
@@ -738,6 +827,7 @@ export function renderPrint(rowsIn){
     const miss = group.reduce((a, m) => a + m.miss, 0);
     cols.push(`<div class='ppcol' data-cat='${cat}'>` +
       `<div class='ppcat'>${cat} <span>${group.length} models · ${pcs} pcs${miss ? " · " + miss + " to print" : " · all owned"}</span></div>` +
+      `<div class='pprows'>` +
       (group.length ? group.map(m =>
         `<div class='pprow${m.miss ? "" : " done"}'>` +
           `<span class='pn' title="${escHTML(m.k)}">${escHTML(m.label)}</span>` +
@@ -745,7 +835,7 @@ export function renderPrint(rowsIn){
           `<span class='pm'>${m.miss ? "−" + m.miss : "ok"}</span>` +
           `<button class='popen' data-k="${escHTML(m.k)}" title="open in Bambu Studio">open</button>` +
         `</div>`).join("") : `<div class='nh'>none</div>`) +
-      `</div>`);
+      `</div></div>`);
   }
   list.innerHTML = cols.join("");
   list.querySelectorAll(".popen").forEach(b => b.onclick = e => {
@@ -914,11 +1004,15 @@ export function updateGhost(){
   }
 }
 
-export function markDirty(){ dirty = true; $("dsave").textContent = "Save ●"; }
+// Called from markDirty and from the load/undo paths.
+export function markDirty(){ dirty = true; layoutRev++; $("dsave").textContent = "Save ●"; }
+
+let occCache = null, occRev = -1;
 
 function occSet(){
+  if (occCache && occRev === layoutRev) return occCache;   // hover asks every few ms
   const occ = new Set();
-  if (!dcur) return occ;
+  if (!dcur){ occCache = occ; occRev = layoutRev; return occ; }
   for (const [k, pl] of Object.entries(dcur.cells)){
     const [x, z] = key2rc(k);
     const it = dItem(pl.k);
@@ -926,6 +1020,8 @@ function occSet(){
     const fp = rotFP(it ? fpCells(it, pl.k) : [2, 2], pl.r);
     for (const c of covers(x, z, fp)) occ.add(c);
   }
+  occCache = occ;
+  occRev = layoutRev;
   return occ;
 }
 
@@ -1072,7 +1168,7 @@ renderer.domElement.addEventListener("pointerup", e => {
     selBoxMat.color.setHex(0x9cff8f);
     if (g.moved && stateValid()){
       commit(g.snap);
-      renderDungeon();
+      refreshMoved();
     } else if (g.blocked){
       flashSelection();
     }
@@ -1137,8 +1233,10 @@ renderer.domElement.addEventListener("pointermove", e => {
     }
     grab.moved = !!(grab.good[0] || grab.good[1]);
     selBoxMat.color.setHex(grab.blocked ? 0xff5c5c : 0x9cff8f);
-    if (syncMeshes()) renderDungeon();     // a duplicate showed up: build it once
-    else updateSelection();
+    layoutRev++;                            // stats/clips/occlusion are now stale
+    if (syncMeshes()) buildMissing();       // a duplicate showed up: add just that
+    updateSelection();
+    syncClips();                            // markers follow the pieces, no rebuild
     return;
   }
   if (boxStart && pdPos){
@@ -1187,7 +1285,7 @@ export async function refreshDungeons(){
   try { ds = (await (await fetch("/api/dungeons")).json()).dungeons || []; } catch (e) {}
   dungeons = ds;
   $("dlist").innerHTML = `<option value="">— pick a dungeon —</option>` +
-    ds.map(d => `<option value="${d.id}">${d.name} (${d.ncells})</option>`).join("");
+    ds.map(d => `<option value="${d.id}">${d.name}</option>`).join("");
   if (dcur && dcur.id) $("dlist").value = dcur.id;
 }
 
@@ -1211,19 +1309,23 @@ function focusOnContent(){
   ctl.update();
 }
 
-export async function openDungeon(id){
+export async function openDungeon(id, opts){
   if (!id){
-    dcur = null; undoStack.length = 0; redoStack.length = 0; $("dname").value = "";
+    dcur = null; layoutRev++; undoStack.length = 0; redoStack.length = 0; $("dname").value = "";
     dirty = false; $("dsave").textContent = "Save"; renderDungeon(); return;
   }
+  if (!(opts && opts.force) && dcur && dcur.id === id && !dirty) return;   // already open
+  const load = $("load");
+  if (load){ load.textContent = "opening dungeon…"; load.style.display = "block"; }
   try {
     const d = await (await fetch("/api/dungeons/" + encodeURIComponent(id))).json();
-    dcur = {id, name: d.name, cells: d.cells || {}, standees: d.standees || []}; undoStack.length = 0; redoStack.length = 0;
+    dcur = {id, name: d.name, cells: d.cells || {}, standees: d.standees || []};
+    layoutRev++; undoStack.length = 0; redoStack.length = 0;
   } catch (e){ dcur = null; }
   clearSelection();
   $("dname").value = dcur ? dcur.name : "";
   dirty = false; $("dsave").textContent = "Save";
-  renderDungeon();
+  await renderDungeon();          // progressive: paints as pieces arrive
   focusOnContent();
 }
 
@@ -1299,6 +1401,175 @@ export function primeGeometry(key){
     updateGhost();
     if (key === CLIP_KEY) renderDungeon();
   }).catch(() => {});
+}
+
+// Drag the splitter to choose how much room the outliner and the inspector get.
+(function paneSplitter(){
+  const grip = $("rzN"), win = $("needsWin");
+  if (!grip || !win) return;
+  try {
+    const saved = +localStorage.getItem("dndedit:paneH");
+    if (saved > 60) $("objPane").style.height = saved + "px";
+  } catch (e) {}
+  let startY = 0, startH = 0, dragging = false;
+  const move = e => {
+    if (!dragging) return;
+    const max = win.clientHeight - 120;
+    const h = Math.max(90, Math.min(max, startH - (e.clientY - startY)));
+    $("objPane").style.height = h + "px";
+  };
+  const up = () => {
+    if (!dragging) return;
+    dragging = false;
+    grip.classList.remove("drag");
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    try { localStorage.setItem("dndedit:paneH", String($("objPane").offsetHeight)); } catch (e) {}
+  };
+  grip.addEventListener("pointerdown", e => {
+    e.preventDefault();
+    dragging = true;
+    startY = e.clientY;
+    startH = $("objPane").offsetHeight;
+    grip.classList.add("drag");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  });
+})();
+
+// ---------- single-object inspector -------------------------------------
+// The bottom half of the right panel. Only one placement at a time: name,
+// colour, carried inventory and DM notes, all stored on the placement itself so
+// they travel with the dungeon file.
+let panePid = null;
+
+function selectedPlacement(){
+  if (!dcur || selection.length !== 1) return null;
+  const e = selection[0];
+  if (e.kind === "tile") return dcur.cells[e.key] || null;
+  return e.ref || null;
+}
+
+function objBase(pl){
+  const it = dItem(pl.k);
+  return it ? (it._label || it.n) : pl.k;
+}
+
+function objLabel(pl){
+  const nm = pl.nm ? " - '" + pl.nm + "'" : "";
+  return objBase(pl) + nm;
+}
+
+function defaultHex(pl){
+  const it = dItem(pl.k);
+  return "#" + (matFor(it) || matFor(null)).color.getHexString();
+}
+
+// Tint one mesh without touching the shared material it came from.
+function paintPlacement(pl){
+  const m = dmesh.get(pl);
+  if (!m) return;
+  if (!m.userData.baseMat) m.userData.baseMat = m.material;
+  if (!pl.cl){
+    if (m.material !== m.userData.baseMat) m.material = m.userData.baseMat;
+    return;
+  }
+  if (!m.userData.tint) m.userData.tint = m.userData.baseMat.clone();
+  m.userData.tint.color.set(pl.cl);
+  m.material = m.userData.tint;
+}
+
+function patchRowLabel(pl){
+  const pid = pidOf(pl);
+  const row = document.querySelector(`#needs .nr[data-pid="${pid}"] .nm2`);
+  if (row) row.textContent = objLabel(pl);
+}
+
+function renderObjInv(box, pl){
+  const list = box.querySelector("#obInv");
+  if (!list) return;
+  const inv = pl.inv || [];
+  list.innerHTML = inv.map((t, i) =>
+    `<span class='obit'><span title="${escHTML(t)}">${escHTML(t)}</span>` +
+    `<button data-i="${i}" title="remove">×</button></span>`).join("");
+  list.querySelectorAll("button[data-i]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    pl.inv.splice(+b.dataset.i, 1);
+    if (!pl.inv.length) delete pl.inv;
+    markDirty(); renderObjInv(box, pl); patchRowLabel(pl);
+  });
+}
+
+export function renderObjPane(){
+  const box = $("objPane");
+  if (!box) return;
+  const grip = $("rzN");
+  const pl = selectedPlacement();
+  if (!pl){
+    box.hidden = true; box.innerHTML = ""; panePid = null;
+    if (grip) grip.hidden = true;
+    return;
+  }
+  const pid = pidOf(pl);
+  box.hidden = false;
+  if (grip) grip.hidden = false;
+  // a height saved on a taller window must not swallow the outliner
+  const winH = $("needsWin").clientHeight;
+  if (winH && box.style.height.endsWith("px")){
+    const max = winH - 120;
+    if (parseFloat(box.style.height) > max) box.style.height = Math.max(90, max) + "px";
+  }
+  if (pid === panePid) return;              // already showing this object
+  panePid = pid;
+  box.innerHTML =
+    `<div class='obtitle'><b title="${escHTML(pl.k)}">${escHTML(objBase(pl))}</b></div>` +
+    `<div class='obrow'><label>name</label>` +
+      `<input type="text" id="obName" maxlength="60" value="${escHTML(pl.nm || "")}"></div>` +
+    `<div class='obrow'><label>color</label><div class='obcolorRow'>` +
+      `<input type="color" id="obColor" value="${pl.cl || defaultHex(pl)}">` +
+      `<button id="obColorX" title="back to the default colour">default</button></div></div>` +
+    `<div class='obrow'><label>inventory</label><div class='obinv' id='obInv'></div><div class='obadd'>` +
+      `<input type="text" id="obInvNew" maxlength="80" placeholder="add item"><button id="obInvAdd">+</button></div></div>` +
+    `<div class='obrow'><label>notes</label><textarea id="obNotes" rows="4" maxlength="4000">${escHTML(pl.nt || "")}</textarea></div>`;
+
+  const nameIn = box.querySelector("#obName");
+  nameIn.onfocus = () => pushHistory();
+  nameIn.oninput = () => {
+    const v = nameIn.value.trim().slice(0, 60);
+    if (v) pl.nm = v; else delete pl.nm;
+    markDirty(); patchRowLabel(pl);
+  };
+
+  const colIn = box.querySelector("#obColor");
+  colIn.oninput = () => { pl.cl = colIn.value; markDirty(); paintPlacement(pl); };
+  box.querySelector("#obColorX").onclick = e => {
+    e.stopPropagation();
+    delete pl.cl;
+    colIn.value = defaultHex(pl);
+    markDirty(); paintPlacement(pl);
+  };
+
+  renderObjInv(box, pl);
+  const addIn = box.querySelector("#obInvNew");
+  const addBtn = box.querySelector("#obInvAdd");
+  const addItem = () => {
+    const t = addIn.value.trim().slice(0, 80);
+    if (!t) return;
+    if (!pl.inv) pl.inv = [];
+    pl.inv.push(t);
+    addIn.value = "";
+    markDirty(); renderObjInv(box, pl);
+  };
+  addBtn.onclick = e => { e.stopPropagation(); addItem(); };
+  addIn.onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); addItem(); } };
+
+  const notes = box.querySelector("#obNotes");
+  notes.onfocus = () => pushHistory();
+  notes.oninput = () => {
+    const v = notes.value.slice(0, 4000);
+    if (v.trim()) pl.nt = v; else delete pl.nt;
+    markDirty();
+  };
 }
 
 // ---------- selection ----------
@@ -1397,6 +1668,7 @@ export function clearSelection(){
 }
 
 function updateSelection(){
+  renderObjPane();
   if (!selGroup){
     selGroup = new THREE.Group();
     scene.add(selGroup);
@@ -1407,7 +1679,8 @@ function updateSelection(){
     const [wx, wz] = cellPos(s.x, s.z, s.fp);
     let base = 0, top = 10;
     if (s.kind === "standee"){
-      base = supportAt(s.x, s.z, s.fp);
+      const live = grab ? dmesh.get(s.pl) : null;
+      base = live ? live.position.y : supportAt(s.x, s.z, s.fp);
       const g = geomReady.get(s.pl.k);
       if (g){
         g.computeBoundingBox();
@@ -1441,6 +1714,7 @@ export function stateValid(){
     }
   }
   const sds = dcur.standees || [];
+  const seats = new Map();            // cell -> standee index: one pass, not all pairs
   for (let i = 0; i < sds.length; i++){
     const s = sds[i], it = dItem(s.k);
     const fp = rotFP(it ? fpCells(it, s.k) : [2, 2], s.r);
@@ -1449,11 +1723,9 @@ export function stateValid(){
       if (s.x % 2 || s.z % 2) return false;
       for (const c of covers(s.x, s.z, fp)) if (!occ.has(c)) return false;
     }
-    for (let j = 0; j < sds.length; j++){
-      if (i === j) continue;
-      const o = sds[j], it2 = dItem(o.k);
-      const f2 = rotFP(it2 ? fpCells(it2, o.k) : [2, 2], o.r);
-      if (s.x < o.x + f2[0] && o.x < s.x + fp[0] && s.z < o.z + f2[1] && o.z < s.z + fp[1]) return false;
+    for (const c of covers(s.x, s.z, fp)){
+      if (seats.has(c)) return false;
+      seats.set(c, i);
     }
   }
   return true;
@@ -1524,6 +1796,9 @@ function syncMeshes(){
     if (isStandee(dItem(pl.k))) continue;
     const [x, z] = key2rc(k);
     place(pl, x, z, pl.r || 0);
+    // keep the stack height with the piece, or the selection box floats wrong
+    const top = geomSize(pl.k);
+    if (top) tileTops.set(k, top[1]);
   }
   for (const s of (dcur.standees || [])) place(s, s.x, s.z, s.r || 0);
   for (const [pl, m] of dmesh){
@@ -1626,6 +1901,25 @@ function commit(snap){
   markDirty();
 }
 
+// After a command that only touched the selection: move the existing meshes
+// instead of rebuilding the board (the old renderDungeon() here is what made a
+// 3-piece move look like a whole-dungeon reload).
+function refreshMoved(){
+  if (syncMeshes()) buildMissing();
+  layoutRev++;
+  // a mini that landed on a different tile needs its support height re-measured
+  // (a handful of raycasts, only for what the user actually moved)
+  for (const p of placements()){
+    if (p.kind !== "standee") continue;
+    const m = dmesh.get(p.pl);
+    if (m) m.position.y = supportAt(p.x, p.z, p.fp);
+  }
+  refreshClips();
+  renderNeeds();
+  updateSelection();
+  paintSelectionRows();
+}
+
 // Move the selection by (dx,dz) cells. Returns true when committed.
 export function moveSelection(dx, dz, opts){
   if (!dx && !dz) return false;
@@ -1639,7 +1933,7 @@ export function moveSelection(dx, dz, opts){
     return false;
   }
   commit(snap);
-  renderDungeon();
+  refreshMoved();
   return true;
 }
 
@@ -1698,7 +1992,7 @@ export function rotateSelection(dir){
     return false;
   }
   commit(snap);
-  renderDungeon();
+  refreshMoved();
   return true;
 }
 
@@ -1719,13 +2013,12 @@ export function deleteSelected(){
   const items = placements();
   if (!items.length) return false;
   pushHistory();
+  const dropStandee = new Set();
   for (const s of items){
     if (s.kind === "tile") delete dcur.cells[s.key];
-    else {
-      const i = dcur.standees.indexOf(s.pl);
-      if (i >= 0) dcur.standees.splice(i, 1);
-    }
+    else dropStandee.add(s.pl);
   }
+  if (dropStandee.size) dcur.standees = dcur.standees.filter(s => !dropStandee.has(s));
   selection = [];
   markDirty(); renderDungeon();
   return true;

@@ -1,6 +1,6 @@
 // Boot + top-level wiring: tabs, global shortcuts, index load.
 import { $ } from './util.js';
-import { CONN, CONN_NAMES } from './config.js';
+
 import { fpOf, labelOf, pillsOf } from './items.js';
 import { state, customs, byPath, setCustoms, setColOrder, setInv, setScales } from './state.js';
 import { apiListCustoms, apiSaveCustom, apiGetInventory, apiGetScales } from './api.js';
