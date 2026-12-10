@@ -7,6 +7,7 @@ import { state, inv, dItem, invKey, sel } from './state.js';
 import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, geomSize, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
 import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
+import { ensureItems, getItems } from './itemdb.js';
 
 const tileTops = new Map();
 
@@ -1485,13 +1486,30 @@ function patchRowLabel(pl){
   if (row) row.textContent = objLabel(pl);
 }
 
+function invLabel(entry){
+  if (typeof entry === "string") return entry;
+  const it = getItems().find(x => x.id === entry.id);
+  return it ? it.name : (entry.n || "(deleted item)");
+}
+
 function renderObjInv(box, pl){
   const list = box.querySelector("#obInv");
   if (!list) return;
   const inv = pl.inv || [];
-  list.innerHTML = inv.map((t, i) =>
-    `<span class='obit'><span title="${escHTML(t)}">${escHTML(t)}</span>` +
-    `<button data-i="${i}" title="remove">×</button></span>`).join("");
+  list.innerHTML = inv.length ? inv.map((t, i) => {
+    const isRef = typeof t !== "string";
+    const label = invLabel(t);
+    const tip = isRef ? label + " · from the item library" : label;
+    return `<div class='obinvRow${isRef ? " ref" : ""}'>` +
+      `<span class='otag'>${isRef ? "item" : "text"}</span>` +
+      `<span class='obinm' title="${escHTML(tip)}">${escHTML(label)}</span>` +
+      `<button data-i="${i}" title="remove">×</button></div>`;
+  }).join("") : `<div class='obinvNone'>nothing carried</div>`;
+  const opts = box.querySelector("#obInvOpts");
+  if (opts){
+    opts.innerHTML = getItems().map(it =>
+      `<option value="${escHTML(it.name)}">${escHTML(it.cat)}</option>`).join("");
+  }
   list.querySelectorAll("button[data-i]").forEach(b => b.onclick = e => {
     e.stopPropagation();
     pl.inv.splice(+b.dataset.i, 1);
@@ -1529,7 +1547,8 @@ export function renderObjPane(){
       `<input type="color" id="obColor" value="${pl.cl || defaultHex(pl)}">` +
       `<button id="obColorX" title="back to the default colour">default</button></div></div>` +
     `<div class='obrow'><label>inventory</label><div class='obinv' id='obInv'></div><div class='obadd'>` +
-      `<input type="text" id="obInvNew" maxlength="80" placeholder="add item"><button id="obInvAdd">+</button></div></div>` +
+      `<input type="text" id="obInvNew" list="obInvOpts" maxlength="120" placeholder="add text, or pick an item…" autocomplete="off" spellcheck="false">` +
+      `<button id="obInvAdd">add</button></div><datalist id="obInvOpts"></datalist></div>` +
     `<div class='obrow'><label>notes</label><textarea id="obNotes" rows="4" maxlength="4000">${escHTML(pl.nt || "")}</textarea></div>`;
 
   const nameIn = box.querySelector("#obName");
@@ -1552,16 +1571,28 @@ export function renderObjPane(){
   renderObjInv(box, pl);
   const addIn = box.querySelector("#obInvNew");
   const addBtn = box.querySelector("#obInvAdd");
+  // Typing a library name (the datalist suggests them) stores a reference;
+  // anything else is kept as plain text.
   const addItem = () => {
-    const t = addIn.value.trim().slice(0, 80);
+    const t = addIn.value.trim().slice(0, 120);
     if (!t) return;
+    const hit = getItems().find(x => x.name.toLowerCase() === t.toLowerCase());
     if (!pl.inv) pl.inv = [];
-    pl.inv.push(t);
+    pl.inv.push(hit ? {id: hit.id, n: hit.name} : t.slice(0, 80));
     addIn.value = "";
+    addBtn.textContent = "add";
     markDirty(); renderObjInv(box, pl);
+    addIn.focus();
   };
   addBtn.onclick = e => { e.stopPropagation(); addItem(); };
   addIn.onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); addItem(); } };
+  addIn.oninput = () => {
+    const t = addIn.value.trim().toLowerCase();
+    const hit = t && getItems().find(x => x.name.toLowerCase() === t);
+    addBtn.textContent = hit ? "add item" : "add";
+  };
+  // names appear once the library is fetched (it may not have been opened yet)
+  if (!getItems().length) ensureItems().then(() => { if (!box.hidden) renderObjInv(box, pl); });
 
   const notes = box.querySelector("#obNotes");
   notes.onfocus = () => pushHistory();

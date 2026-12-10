@@ -8,6 +8,7 @@ import { exportSTL } from './custom.js';
 import { render, updateMeta } from './library.js';
 import './settings.js';
 import { refreshChatPill } from './dchat.js';
+import { loadItems, refreshItemFilters } from './itemdb.js';
 import { clearMesh } from './three-view.js';
 import { enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
 
@@ -54,9 +55,11 @@ function syncFilterUI(){
   $("invonly2").classList.toggle("on", !!state.invOnly);
   document.querySelectorAll("#typeseg button").forEach(b =>
     b.classList.toggle("on", b.dataset.type === state.type));
-  $("q").value = state.tab === "tiles" ? state.q : $("q").value;
+  if (state.tab === "tiles" || state.tab === "models") $("q").value = state.q;
   $("brushQ").value = state.tab === "dungeon" ? state.q : $("brushQ").value;
 }
+
+let itemsLoaded = false;
 
 function setTab(tab){
   if (state.tab && state.tab !== tab){
@@ -69,13 +72,23 @@ function setTab(tab){
   $("tab-tiles").classList.toggle("on", tab === "tiles");
   $("tab-models").classList.toggle("on", tab === "models");
   $("tab-dungeon").classList.toggle("on", tab === "dungeon");
+  $("tab-items").classList.toggle("on", tab === "items");
+  $("tab-characters").classList.toggle("on", tab === "characters");
+  $("itemsTab").hidden = tab !== "items";
+  $("itemFilters").hidden = tab !== "items";
+  $("charsTab").hidden = tab !== "characters";
+  if (tab === "items" && !itemsLoaded){
+    itemsLoaded = true;
+    refreshItemFilters();
+    loadItems();
+  }
   $("tileFilters").hidden = tab !== "tiles";
   $("modelFilters").hidden = tab !== "models" && tab !== "dungeon";
   $("dungeonControls").hidden = tab !== "dungeon";
   $("cnew").hidden = tab !== "tiles";
   if (tab === "dungeon") enterDungeon(); else exitDungeon();
   if (tab === "dungeon") $("brushQ").value = state.q;
-  if (tab === "tiles") $("q").value = state.q;
+  if (tab === "tiles" || tab === "models") $("q").value = state.q;
   if (tab !== "models"){
     clearMesh();
     updateMeta(null);
@@ -204,6 +217,10 @@ $("tab-tiles").onclick = () => setTab("tiles");
 $("tab-models").onclick = () => setTab("models");
 
 $("tab-dungeon").onclick = () => setTab("dungeon");
+
+$("tab-items").onclick = () => setTab("items");
+
+$("tab-characters").onclick = () => setTab("characters");
 
 setTab(state.tab);   // establish body[data-tab], filter UI and panel visibility on boot
 

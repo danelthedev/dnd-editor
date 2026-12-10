@@ -9,6 +9,7 @@ import shutil
 import sys
 import time
 import urllib.parse
+import uuid
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -222,6 +223,139 @@ def _save_inv(inv):
     with open(tmp, "w") as fh:
         json.dump(inv, fh)
     os.replace(tmp, INV)
+# ---------- item library (the Items tab) --------------------------------
+# Categories and their attributes live here so the browser renders its form
+# from the same schema the validator checks against.
+ITEMS = os.path.join(HERE, "items.json")
+ITEM_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
+RARITY = ["common", "uncommon", "rare", "very rare", "legendary", "artifact"]
+DMG_TYPE = ["slashing", "piercing", "bludgeoning", "fire", "cold", "acid",
+            "lightning", "poison", "necrotic", "radiant", "force", "psychic", "thunder"]
+ITEM_SCHEMA = [
+    {"cat": "Weapon", "fields": [
+        {"key": "dmg", "label": "damage", "ph": "1d8"},
+        {"key": "dmgType", "label": "damage type", "type": "select", "options": DMG_TYPE},
+        {"key": "props", "label": "properties", "ph": "finesse, versatile (1d10)"},
+        {"key": "range", "label": "range", "ph": "melee / 30/120 ft"},
+        {"key": "value", "label": "value (gp)"},
+        {"key": "weight", "label": "weight (lb)"},
+    ]},
+    {"cat": "Armor", "fields": [
+        {"key": "ac", "label": "AC", "ph": "16"},
+        {"key": "armorType", "label": "type", "type": "select",
+         "options": ["light", "medium", "heavy", "shield"]},
+        {"key": "strReq", "label": "strength req", "ph": "13"},
+        {"key": "dexCap", "label": "max dex bonus", "ph": "2"},
+        {"key": "value", "label": "value (gp)"},
+        {"key": "weight", "label": "weight (lb)"},
+    ]},
+    {"cat": "Potion", "fields": [
+        {"key": "effect", "label": "effect", "type": "area", "ph": "heals 2d4+2 hp"},
+        {"key": "duration", "label": "duration", "ph": "instant / 1 hour"},
+        {"key": "rarity", "label": "rarity", "type": "select", "options": RARITY},
+        {"key": "value", "label": "value (gp)"},
+    ]},
+    {"cat": "Scroll", "fields": [
+        {"key": "spell", "label": "spell", "ph": "fireball"},
+        {"key": "level", "label": "level", "ph": "3"},
+        {"key": "dc", "label": "save DC", "ph": "15"},
+        {"key": "value", "label": "value (gp)"},
+    ]},
+    {"cat": "Wand / Staff / Rod", "fields": [
+        {"key": "charges", "label": "charges", "ph": "7"},
+        {"key": "recharge", "label": "recharge", "ph": "1d6+1 at dawn"},
+        {"key": "rarity", "label": "rarity", "type": "select", "options": RARITY},
+        {"key": "attunement", "label": "attunement", "type": "select",
+         "options": ["no", "yes", "by a spellcaster", "by a cleric or paladin"]},
+        {"key": "effect", "label": "effect", "type": "area"},
+        {"key": "value", "label": "value (gp)"},
+    ]},
+    {"cat": "Wondrous item", "fields": [
+        {"key": "rarity", "label": "rarity", "type": "select", "options": RARITY},
+        {"key": "attunement", "label": "attunement", "type": "select",
+         "options": ["no", "yes", "by a spellcaster", "by a cleric or paladin"]},
+        {"key": "effect", "label": "effect", "type": "area"},
+        {"key": "value", "label": "value (gp)"},
+    ]},
+    {"cat": "Adventuring gear", "fields": [
+        {"key": "use", "label": "use", "type": "area"},
+        {"key": "value", "label": "value (gp)"},
+        {"key": "weight", "label": "weight (lb)"},
+    ]},
+    {"cat": "Tool", "fields": [
+        {"key": "use", "label": "use", "type": "area"},
+        {"key": "value", "label": "value (gp)"},
+        {"key": "weight", "label": "weight (lb)"},
+    ]},
+    {"cat": "Treasure", "fields": [
+        {"key": "rarity", "label": "rarity", "type": "select", "options": RARITY},
+        {"key": "value", "label": "value (gp)"},
+        {"key": "note", "label": "note", "type": "area"},
+    ]},
+    {"cat": "Other", "fields": [
+        {"key": "effect", "label": "effect", "type": "area"},
+        {"key": "value", "label": "value (gp)"},
+    ]},
+]
+ITEM_CATS = [s["cat"] for s in ITEM_SCHEMA]
+ITEM_FIELDS = {s["cat"]: {f["key"]: f for f in s["fields"]} for s in ITEM_SCHEMA}
+
+
+def _load_items():
+    try:
+        with open(ITEMS) as fh:
+            d = json.load(fh)
+        if isinstance(d, dict):
+            d = d.get("items")
+        if isinstance(d, list):
+            return [i for i in d if isinstance(i, dict) and isinstance(i.get("id"), str)]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def _save_items(items):
+    tmp = ITEMS + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump({"items": items}, fh, indent=1)
+    os.replace(tmp, ITEMS)
+
+
+def _valid_item(d):
+    """Clean one item record: name, category, description, favourite flag and
+    the attributes that category actually has. Unknown keys are dropped."""
+    if not isinstance(d, dict):
+        return None
+    name = d.get("name")
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        return None
+    cat = d.get("cat")
+    if cat not in ITEM_CATS:
+        return None
+    desc = d.get("desc")
+    if desc is not None and not isinstance(desc, str):
+        return None
+    allowed = ITEM_FIELDS[cat]
+    attrs = {}
+    raw = d.get("attrs")
+    if isinstance(raw, dict):
+        for k, v in raw.items():
+            if k not in allowed or not isinstance(v, (str, int, float)):
+                continue
+            v = str(v).strip()[:500]
+            if v:
+                attrs[k] = v
+    out = {"name": name.strip()[:120], "cat": cat,
+           "desc": (desc or "").strip()[:4000], "fav": bool(d.get("fav")),
+           "attrs": attrs}
+    iid = d.get("id")
+    if isinstance(iid, str) and ITEM_ID.match(iid):
+        out["id"] = iid
+    else:
+        out["id"] = "it" + uuid.uuid4().hex[:10]
+    return out
+
+
 def _load_scales():
     try:
         with open(SCALES) as fh:
@@ -280,9 +414,22 @@ def _placement_meta(v):
         out["cl"] = cl.lower()
     iv = v.get("inv")
     if isinstance(iv, list):
-        items = [str(x).strip()[:80] for x in iv if isinstance(x, str) and str(x).strip()][:40]
+        items = []
+        for x in iv[:80]:
+            if isinstance(x, str):
+                if x.strip():
+                    items.append(x.strip()[:80])
+            elif isinstance(x, dict):
+                # a reference to an item from the Items tab (id + name snapshot)
+                iid = x.get("id")
+                if isinstance(iid, str) and ITEM_ID.match(iid):
+                    rec = {"id": iid}
+                    nm = x.get("n")
+                    if isinstance(nm, str) and nm.strip():
+                        rec["n"] = nm.strip()[:120]
+                    items.append(rec)
         if items:
-            out["inv"] = items
+            out["inv"] = items[:40]
     nt = v.get("nt")
     if isinstance(nt, str) and nt.strip():
         out["nt"] = nt[:4000]
@@ -464,6 +611,9 @@ class H(http.server.BaseHTTPRequestHandler):
             except Exception as exc:
                 return self._send(json.dumps({"error": str(exc)}).encode(), "application/json")
             return self._send(json.dumps({"models": models}).encode(), "application/json")
+        if p == "/api/items":
+            return self._send(json.dumps({"items": _load_items(), "schema": ITEM_SCHEMA}).encode(),
+                              "application/json")
         if p == "/api/scales":
             return self._send(json.dumps({"scales": _load_scales()}).encode(), "application/json")
         if p == "/api/dungeons":
@@ -569,6 +719,24 @@ class H(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/items":
+            clean = _valid_item(self._read_json())
+            if clean is None:
+                return self.send_error(400)
+            items = _load_items()
+            for i, it in enumerate(items):
+                if it.get("id") == clean["id"]:
+                    items[i] = clean
+                    break
+            else:
+                items.append(clean)
+            if len(items) > 5000:
+                return self.send_error(400)
+            try:
+                _save_items(items)
+            except OSError:
+                return self.send_error(500)
+            return self._send(json.dumps({"ok": True, "item": clean}).encode(), "application/json")
         if u.path == "/api/inventory":
             d = self._read_json()
             if not isinstance(d, dict) or not isinstance(d.get("key"), str):
@@ -743,6 +911,18 @@ class H(http.server.BaseHTTPRequestHandler):
                 pass
             except OSError:
                 return self.send_error(500)
+            return self._send(b'{"ok": true}', "application/json")
+        if u.path.startswith("/api/items/"):
+            iid = urllib.parse.unquote(u.path[len("/api/items/"):]).split("/")[0]
+            if not ITEM_ID.match(iid):
+                return self.send_error(400)
+            items = _load_items()
+            left = [i for i in items if i.get("id") != iid]
+            if len(left) != len(items):
+                try:
+                    _save_items(left)
+                except OSError:
+                    return self.send_error(500)
             return self._send(b'{"ok": true}', "application/json")
         if not u.path.startswith("/api/customs/"):
             return self.send_error(404)
