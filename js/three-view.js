@@ -230,7 +230,12 @@ async function fileBytes(key){
 export async function loadSTLModel(key){
   const buf = await fileBytes(key);
   if (!buf) throw new Error("model not available");
-  return await new Promise((res, rej) => new STLLoader().parse(buf, res, rej));
+  // three r160's STLLoader.parse() is synchronous and *returns* the geometry —
+  // passing callbacks made the promise hang forever, so locally read models
+  // (picked folder / samples) never appeared in the scene.
+  const g = new STLLoader().parse(buf);
+  if (!g || !g.isBufferGeometry) throw new Error("not an STL");
+  return g;
 }
 
 // Inventory preview: one model, full resolution.
