@@ -64,7 +64,7 @@ function ensureSpells(){
     .then(r => r.ok ? r.json() : {spells: []})
     .then(j => { spellBook = (j.spells || []).map(s => ({...s, cls: s.classes || []})); })
     .catch(() => { spellBook = []; })
-    .then(() => { if (draft) renderCharPane(); });
+    .then(() => { if (draft && spellBookOr().length) renderCharPane(); });
   return spellPromise;
 }
 
@@ -500,7 +500,14 @@ function renderCharPane(){
     ``;
 
   wirePane(pane);
-  if (!getItems().length) ensureItems().then(() => { if (!pane.hidden && draft) renderCharPane(); });
+  // Only re-render if the fetch actually produced items: on a fresh install the
+  // item library is legitimately empty, and re-rendering unconditionally looped
+  // forever (the "new character" click froze the app on the hosted build).
+  if (!getItems().length){
+    ensureItems().then(list => {
+      if (list && list.length && !pane.hidden && draft) renderCharPane();
+    });
+  }
   if (!spellBook) ensureSpells();
   drawMini();
 }

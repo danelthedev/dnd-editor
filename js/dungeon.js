@@ -1781,7 +1781,9 @@ export function renderObjPane(){
     addBtn.textContent = hit ? "add item" : "add";
   };
   // names appear once the library is fetched (it may not have been opened yet)
-  if (!getItems().length) ensureItems().then(() => { if (!box.hidden) renderObjInv(box, pl); });
+  if (!getItems().length){
+    ensureItems().then(list => { if (list && list.length && !box.hidden) renderObjInv(box, pl); });
+  }
 
   const notes = box.querySelector("#obNotes");
   notes.onfocus = () => pushHistory();
