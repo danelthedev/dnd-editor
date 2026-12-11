@@ -45,6 +45,7 @@ export function closeLibraryDialog(){
 // under a home directory). A folder input has no such rule — same result, only for
 // this session, so the dialog reappears next time.
 async function useFolderInput(){
+  if (busy) return false;                  // it is not covered by setBusy's disable
   setBusy(true, "choosing…");
   let list;
   try {
@@ -75,7 +76,10 @@ async function useFolderInput(){
 }
 
 async function useFolder(h){
-  if (!h || busy) return;
+  // No busy-guard here: the caller has already disabled the buttons, and the
+  // click handler sets busy before the picker opens — checking it here made the
+  // whole "Choose folder…" path return immediately and do nothing.
+  if (!h) return;
   setBusy(true, "reading folder…");
   try {
     const ok = await ensurePermission(h);

@@ -161,9 +161,13 @@ export const loader = new STLLoader();
 
 export function clearMesh(){ if (mesh){ scene.remove(mesh); mesh.traverse(o => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); }); mesh = null; } }
 
-export function fitTo(obj){ const s = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
-  const m = Math.max(s.x, s.y, s.z);
-  camera.position.set(m * 0.9, m * 0.8, m * 1.2); ctl.target.set(0, 0, 0); ctl.update(); return s; }
+export function fitTo(obj){
+  const s = new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3());
+  const m = Math.max(s.x, s.y, s.z) || 1;         // a flat/empty mesh would put the camera inside it
+  camera.position.set(m * 0.9, m * 0.8, m * 1.2);
+  ctl.target.set(0, 0, 0); ctl.update();
+  return s;
+}
 
 function triCount(g){ const p = g.attributes.position; return g.index ? g.index.count / 3 : p.count / 3; }
 
@@ -263,7 +267,9 @@ export function loadSTL(url, meta){
   };
   const fail = () => { $("load").style.display = "none"; showInfo("load failed: " + meta.n); };
   const key = meta && meta.r ? meta.r + "/" + meta.p : null;
-  if (key && localMode()){
+  // locally read models (picked folder *or* the bundled samples) come as bytes,
+  // not from /src/, so they must not go through loader.load(url)
+  if (key && (localMode() || usingSample())){
     loadSTLModel(key).then(done).catch(fail);
     return;
   }
