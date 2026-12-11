@@ -2,8 +2,8 @@
 // the STLs straight from disk (File System Access API) — nothing is uploaded, and
 // the hosted server never needs to hold the models.
 import { $ } from './util.js';
-import { supported, pickLibrary, savedHandle, ensurePermission, scanLibrary,
-         forgetLibrary, localMode } from './local-lib.js';
+import { supported, pickLibrary, pickFolderInput, scanLibrary, scanFiles, savedHandle,
+         ensurePermission, forgetLibrary, localMode } from './local-lib.js';
 
 let hooks = null;            // {onItems(items), onServer()}
 let busy = false;
@@ -39,6 +39,38 @@ export function openLibraryDialog(h){
 export function closeLibraryDialog(){
   const modal = $("libModal");
   if (modal) modal.classList.remove("on");
+}
+
+// The directory picker refuses some folders ("contains system files", typically
+// under a home directory). A folder input has no such rule — same result, only for
+// this session, so the dialog reappears next time.
+async function useFolderInput(){
+  setBusy(true, "choosing…");
+  let list;
+  try {
+    list = await pickFolderInput();
+  } catch (e){
+    setBusy(false);
+    return false;                       // cancelled
+  }
+  say("reading…");
+  try {
+    const items = scanFiles(list, count => say(`reading… ${count.toLocaleString()} models`));
+    if (!items.length){
+      say("no .stl files found in that folder");
+      setBusy(false);
+      return false;
+    }
+    say(`using ${items.length.toLocaleString()} models for this session (browser limit) — pick the folder again after a reload`);
+    if (hooks && hooks.onItems) await hooks.onItems(items);
+    setTimeout(closeLibraryDialog, 1200);
+    return true;
+  } catch (err){
+    say(String(err && err.message || err).slice(0, 160));
+    return false;
+  } finally {
+    setBusy(false);
+  }
 }
 
 async function useFolder(h){
@@ -86,11 +118,16 @@ export function initLibrary(opts){
       const h = await pickLibrary();
       await useFolder(h);
     } catch (e){
-      // the user closed the picker: nothing to report
-      if (!/abort/i.test(String(e && e.name || e))) say(String(e && e.message || e).slice(0, 160));
       setBusy(false);
+      const why = String(e && e.message || e);
+      if (/abort/i.test(String(e && e.name || ""))) return;      // the user cancelled
+      // blocked folder / unsupported picker: fall back to a folder input
+      say("using the folder input instead — " + why.slice(0, 120));
+      await useFolderInput();
     }
   };
+  // dedicated button for browsers/folders where the directory picker refuses
+  if ($("libInput")) $("libInput").onclick = () => useFolderInput();
   if ($("libUse")) $("libUse").onclick = async () => {
     const h = await savedHandle();
     await useFolder(h);

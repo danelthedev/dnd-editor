@@ -239,6 +239,13 @@ Chrome/Edge support the folder picker; Firefox/Safari fall back to the server
 library. Both modes produce identical keys, so inventory counts and saved
 dungeons work either way.
 
+If the browser refuses the folder (*"can't open this folder because it contains
+system files"* — Chrome blocks some folders, typically under a home directory),
+the dialog falls back to a **folder input** (`webkitdirectory`), which has no such
+restriction and works in every browser. That path is session-only: plain File
+objects cannot be remembered across reloads, so the folder has to be picked again
+after a refresh.
+
 ## What is *not* in the repo
 
 Everything you accumulate while using it, because it is either private or rebuildable:
