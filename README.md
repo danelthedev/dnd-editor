@@ -239,6 +239,12 @@ Chrome/Edge support the folder picker; Firefox/Safari fall back to the server
 library. Both modes produce identical keys, so inventory counts and saved
 dungeons work either way.
 
+No models at all? The dialog offers **“try the sample pieces”**: five generated
+placeholder solids (2×2 floor, wall and corner, a miniature and a 1×1 prop) that
+ship with the app under `sample/` and are served from `/sample/` — enough to try
+the editor, the outliner, printing and the DM-notes export. They are hand-built
+boxes, not library models, so they carry no licence.
+
 If the browser refuses the folder (*"can't open this folder because it contains
 system files"* — Chrome blocks some folders, typically under a home directory),
 the dialog falls back to a **folder input** (`webkitdirectory`), which has no such

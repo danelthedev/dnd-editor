@@ -3,7 +3,7 @@
 // the hosted server never needs to hold the models.
 import { $ } from './util.js';
 import { supported, pickLibrary, pickFolderInput, scanLibrary, scanFiles, savedHandle,
-         ensurePermission, forgetLibrary, localMode } from './local-lib.js';
+         ensurePermission, forgetLibrary, localMode, useSample } from './local-lib.js';
 
 let hooks = null;            // {onItems(items), onServer()}
 let busy = false;
@@ -102,6 +102,26 @@ async function useFolder(h){
   }
 }
 
+// Five placeholder pieces served with the app, so a hosted copy is usable with no
+// library at all.
+export async function useSampleLibrary(){
+  if (busy) return false;
+  setBusy(true, "loading sample…");
+  try {
+    const j = await (await fetch("/api/sample")).json();
+    if (!j || !j.items || !j.items.length){ say("the sample set is not available"); return false; }
+    useSample(j.items);
+    if (hooks && hooks.onItems) await hooks.onItems(j.items);
+    try { localStorage.setItem("dndedit:libMode", "sample"); } catch (e) {}
+    say("");
+    closeLibraryDialog();
+    return true;
+  } catch (e){
+    say("could not load the sample set");
+    return false;
+  } finally { setBusy(false); }
+}
+
 export async function useServerLibrary(){
   closeLibraryDialog();
   forgetLibrary();
@@ -133,6 +153,7 @@ export function initLibrary(opts){
     await useFolder(h);
   };
   if ($("libServer")) $("libServer").onclick = () => useServerLibrary();
+  if ($("libSample")) $("libSample").onclick = () => useSampleLibrary();
   if ($("libForget")) $("libForget").onclick = () => {
     forgetLibrary();
     say("forgotten — pick a folder to use your models again");
@@ -158,6 +179,10 @@ export function initLibrary(opts){
     if (!h && mode === "server"){   // the user chose the server library before
       if (hooks && hooks.onServer) await hooks.onServer();
       return "server";
+    }
+    if (!h && mode === "sample"){   // the user chose the sample set before
+      await useSampleLibrary();
+      return "sample";
     }
     if (h){
       const opts = { mode: "read" };

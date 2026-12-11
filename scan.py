@@ -19,17 +19,18 @@ OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "index.json")
 SKIP_ROOTS = {"custom"}  # written by the app itself
 
 
-def discover_roots():
-    """Every top-level folder under BASE that holds at least one .stl."""
+def discover_roots(base=None):
+    """Every top-level folder under the library that holds at least one .stl."""
+    base = base or BASE
     out = []
     try:
-        names = sorted(os.listdir(BASE))
+        names = sorted(os.listdir(base))
     except OSError:
         return out
     for name in names:
         if name.startswith(".") or name in SKIP_ROOTS:
             continue
-        path = os.path.join(BASE, name)
+        path = os.path.join(base, name)
         if not os.path.isdir(path):
             continue
         for _dirpath, _ds, fs in os.walk(path):
@@ -75,14 +76,26 @@ def kind(root, pl):
 
 def main(out=None):
     out = out or OUT
+    payload = build(BASE)
+    with open(out, "w") as fh:
+        json.dump(payload, fh)
+    print(f"{payload['count']} models -> {out}")
+    if payload.get("_missing"):
+        print("skipped missing roots:", ", ".join(payload["_missing"]))
+    payload.pop("_missing", None)
+
+
+def build(base=None):
+    """Index one library folder and return the payload (no file written)."""
+    base = base or BASE
     items, missing = [], []
-    roots = discover_roots()
+    roots = discover_roots(base)
     for root in roots:
-        base = os.path.join(BASE, root)
-        if not os.path.isdir(base):
+        base_dir = os.path.join(base, root)
+        if not os.path.isdir(base_dir):
             missing.append(root)
             continue
-        for dirpath, _ds, fs in os.walk(base):
+        for dirpath, _ds, fs in os.walk(base_dir):
             for f in fs:
                 if not f.lower().endswith(".stl"):
                     continue
@@ -91,7 +104,7 @@ def main(out=None):
                     s = os.path.getsize(ap)
                 except OSError:
                     continue
-                rel = os.path.relpath(ap, base).replace(os.sep, "/")
+                rel = os.path.relpath(ap, base_dir).replace(os.sep, "/")
                 pl = rel.lower()
                 parts = rel.split("/")
                 items.append({
@@ -107,13 +120,8 @@ def main(out=None):
                     "y": syskey(pl) if root == "tiles" else "misc",
                 })
     items.sort(key=lambda d: (d["c"], d["p"].lower()))
-    payload = {"base": BASE, "roots": [r for r in roots if r not in missing],
-               "count": len(items), "items": items}
-    with open(out, "w") as fh:
-        json.dump(payload, fh)
-    print(f"{len(items)} models -> {out}")
-    if missing:
-        print("skipped missing roots:", ", ".join(missing))
+    return {"base": base, "roots": [r for r in roots if r not in missing],
+            "count": len(items), "items": items, "_missing": missing}
 
 
 if __name__ == "__main__":

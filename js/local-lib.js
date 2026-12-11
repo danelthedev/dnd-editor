@@ -17,6 +17,18 @@ const TAGS = ["openlock", "openforge", "dragonlock", "dragonbite", "magnetic",
 export let dirHandle = null;      // chosen library folder (directory picker)
 export let isLocal = false;       // true once the user picked a folder
 export const localMode = () => isLocal;   // live-binding getter for other modules
+// the five sample pieces shipped with the app (served from /sample/…)
+export let sampleMode = false;
+export const usingSample = () => sampleMode;
+
+export function useSample(items){
+  sampleMode = true;
+  isLocal = false;
+  files.clear();
+  handles.clear();
+  dirHandle = null;
+  if (onStateChange) onStateChange(items);
+}
 const handles = new Map();        // "root/rel/path" -> FileSystemFileHandle
 let files = new Map();            // "root/rel/path" -> File (folder-input fallback)
 let onStateChange = null;
@@ -198,6 +210,13 @@ export function localHandleFor(key){
   const root = key.slice(0, key.indexOf("/"));
   const rel = key.slice(key.indexOf("/") + 1);
   return handles.get(root + "/" + rel) || null;
+}
+
+export async function fetchSample(key){
+  try {
+    const r = await fetch("/sample/" + key.split("/").map(encodeURIComponent).join("/"));
+    return r.ok ? await r.arrayBuffer() : null;
+  } catch (e){ return null; }
 }
 
 export async function readModel(key){

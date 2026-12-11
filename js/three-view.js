@@ -205,12 +205,16 @@ function decimate(geom, maxTris = 60000){
   return out;
 }
 
-import { localMode, readModel } from './local-lib.js';
+import { localMode, readModel, usingSample, fetchSample } from './local-lib.js';
 
 // Bytes for one model: the picked local folder first, then the server's /src.
 async function fileBytes(key){
   if (localMode()){
     const buf = await readModel(key);
+    if (buf) return buf;
+  }
+  if (usingSample()){
+    const buf = await fetchSample(key);
     if (buf) return buf;
   }
   const it = dItem(key);

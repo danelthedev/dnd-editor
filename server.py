@@ -54,6 +54,8 @@ CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
 SCALES = os.path.join(HERE, "scales.json")
 SPELLS = os.path.join(HERE, "spells.json")     # SRD spell list, generated once
+SAMPLE = os.path.join(HERE, "sample")           # five placeholder pieces for demos
+_sample_index = None
 SETTINGS = os.path.join(HERE, "settings.json")
 
 # an OpenAI-compatible endpoint; the key never leaves the machine
@@ -894,6 +896,21 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/items":
             return self._send(json.dumps({"items": _load_items(), "schema": ITEM_SCHEMA}).encode(),
                               "application/json")
+        if p == "/api/sample":
+            global _sample_index
+            if _sample_index is None:
+                try:
+                    _sample_index = scan.build(SAMPLE)
+                except Exception as exc:
+                    return self._send(json.dumps({"error": str(exc)}).encode(), "application/json")
+            body = {k: v for k, v in _sample_index.items() if not k.startswith("_")}
+            return self._send(json.dumps(body).encode(), "application/json")
+        if p.startswith("/sample/"):
+            rel = urllib.parse.unquote(p[len("/sample/"):])
+            ap = os.path.realpath(os.path.join(SAMPLE, rel))
+            if not ap.startswith(SAMPLE + os.sep) or not os.path.isfile(ap):
+                return self.send_error(404)
+            return self._send_file(ap)
         if p == "/api/spells":
             if not os.path.exists(SPELLS):
                 return self._send(b'{"spells":[]}', "application/json")
