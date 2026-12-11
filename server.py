@@ -27,14 +27,27 @@ def refresh_roots():
     TILES = ROOTS.get("tiles", os.path.realpath(os.path.join(BASE_DIR, "tiles")))
 
 
+def library_present():
+    """True when at least one model root exists under BASE_DIR."""
+    return os.path.isdir(TILES) or any(os.path.isdir(os.path.join(BASE_DIR, r))
+                                       for r in ("miniatures", "scatter", "buildings"))
+
+
 def rebuild_index():
+    if not library_present():
+        return False              # nothing to scan (e.g. hosted without a library)
     scan.main(INDEX)
     refresh_roots()
+    return True
 
 
 ROOTS, TILES = {}, os.path.join(BASE_DIR, "tiles")
 refresh_roots()
-PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
+# Heroku (and most PaaS) inject PORT and require binding 0.0.0.0; locally the
+# argument still wins, defaulting to 8099 on loopback.
+ARG_PORT = sys.argv[1] if len(sys.argv) > 1 else None      # explicit wins locally
+PORT = int(ARG_PORT or os.environ.get("PORT") or 8099)
+HOST = os.environ.get("HOST") or ("0.0.0.0" if os.environ.get("PORT") else "127.0.0.1")
 CUSTOM = os.path.realpath(os.path.join(BASE_DIR, "custom"))
 os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -858,7 +871,10 @@ class H(http.server.BaseHTTPRequestHandler):
                 except Exception:
                     pass
             if not os.path.exists(idx):
-                msg = b'{"error":"no index.json, run: python3 scan.py"}'
+                hint = ("no model library at " + BASE_DIR +
+                        " — point DND_BASE at it, or run: python3 scan.py") if not library_present() \
+                       else "no index.json, run: python3 scan.py"
+                msg = json.dumps({"error": hint}).encode()
                 self.send_response(503)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(msg)))
@@ -1324,6 +1340,6 @@ class H(http.server.BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", PORT), H)
-    print(f"dnd-editor on http://localhost:{PORT}  tiles={TILES}", flush=True)
+    srv = http.server.ThreadingHTTPServer((HOST, PORT), H)
+    print(f"dnd-editor on http://{HOST}:{PORT}  tiles={TILES}", flush=True)
     srv.serve_forever()

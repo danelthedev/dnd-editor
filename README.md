@@ -247,3 +247,30 @@ Dungeons are stored outside the repo, in `$DND_BASE/dungeons/<id>/design.json`.
 times, components, ranges, durations and descriptions. Regenerate or trim it
 freely; the app falls back to an empty list and the spell pickers still accept
 free text (`＋ other…`).
+
+## Deploying to Heroku (demo only)
+
+The app ships with a `Procfile` (`web: python3 server.py`) and an empty
+`requirements.txt` so the Python buildpack detects it. `server.py` reads `$PORT`
+and binds `0.0.0.0` when it is set, so it runs unchanged locally and on a dyno:
+
+```
+heroku create <name>
+git push heroku master
+```
+
+**Heroku has no persistent disk and no model library**, so a dyno runs as a
+*demo of the UI*:
+
+- `index.json` is generated from your models and is gitignored, so the dyno has
+  no library — set `DND_BASE` to a path inside the slug to ship a small subset,
+  or accept the empty board (the API answers with
+  "no model library at … — point DND_BASE at it").
+- `inventory.json`, `items.json`, `characters.json`, `settings.json` and
+  `dungeons/` live on the dyno's filesystem and are **wiped on every restart**
+  (at least daily). Anything you build there will disappear.
+- `settings.json` also holds your AI key, so never `heroku config:set` it into a
+  public app; the AI features are meant for local use.
+
+For real use, run it locally (or on a box with a volume mounted at
+`$DND_BASE`); Heroku is fine as a shareable preview of the interface.

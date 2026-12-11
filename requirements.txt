@@ -1,0 +1,2 @@
+# stdlib only: nothing to install.
+# This file exists so the Python buildpack picks the app up.
