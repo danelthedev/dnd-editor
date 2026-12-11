@@ -51,6 +51,7 @@ async function useFolderInput(){
     list = await pickFolderInput();
   } catch (e){
     setBusy(false);
+    say("");
     return false;                       // cancelled
   }
   say("reading…");
@@ -152,7 +153,7 @@ export function initLibrary(opts){
     } catch (e){
       setBusy(false);
       const why = String(e && e.message || e);
-      if (/abort/i.test(String(e && e.name || ""))) return;      // the user cancelled
+      if (/abort/i.test(String(e && e.name || ""))){ say(""); return; }   // cancelled
       // blocked folder / unsupported picker: fall back to a folder input
       say("using the folder input instead — " + why.slice(0, 120));
       await useFolderInput();

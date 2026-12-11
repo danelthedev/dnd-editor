@@ -10,7 +10,6 @@ import { pick, updateMeta, render } from './library.js';
 import { ensureItems, getItems } from './itemdb.js';
 import { ensureChars, getChars } from './characters.js';
 import { printNotes } from './dmnotes.js';
-import { printHtml } from './printdoc.js';
 
 const tileTops = new Map();
 

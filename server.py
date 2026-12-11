@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Phase-1 viewer server (stdlib only). Serves UI + index + tile files."""
+import gzip
 import http.server
 import json
 import subprocess
@@ -821,7 +822,37 @@ def _valid_custom(d):
 MIME = {".html": "text/html", ".js": "text/javascript", ".json": "application/json",
         ".stl": "model/stl", ".png": "image/png", ".jpg": "image/jpeg",
         ".jpeg": "image/jpeg", ".svg": "image/svg+xml", ".md": "text/plain",
-        ".yaml": "text/plain", ".mov": "video/quicktime"}
+        ".yaml": "text/plain", ".mov": "video/quicktime", ".mjs": "text/javascript"}
+
+# compressed copies of the big JSON files, keyed by (path, mtime, size)
+_GZ = {}
+
+
+def _etag(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return '"%x-%x"' % (int(st.st_mtime_ns), st.st_size)
+
+
+def _gz_bytes(path):
+    """gzip the file once; returns (bytes, etag) or (None, None)."""
+    et = _etag(path)
+    if not et:
+        return None, None
+    hit = _GZ.get(path)
+    if hit and hit[0] == et:
+        return hit[1], et
+    try:
+        with open(path, "rb") as fh:
+            body = gzip.compress(fh.read(), 6)
+    except OSError:
+        return None, None
+    _GZ[path] = (et, body)
+    if len(_GZ) > 8:
+        _GZ.pop(next(iter(_GZ)))
+    return body, et
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -831,8 +862,43 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
+
+    def _send_json_file(self, path):
+        """Big generated JSON: revalidate with an ETag, gzip when accepted."""
+        et = _etag(path)
+        if not et:
+            return self.send_error(404)
+        if self.headers.get("If-None-Match") == et:
+            self.send_response(304)
+            self.send_header("ETag", et)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        body, _ = _gz_bytes(path)
+        accepts = "gzip" in (self.headers.get("Accept-Encoding") or "")
+        if body is None:
+            return self._send_file(path)
+        payload = body if accepts else None
+        if payload is None:
+            try:
+                with open(path, "rb") as fh:
+                    payload = fh.read()
+            except OSError:
+                return self.send_error(404)
+        self.send_response(200)
+        self.send_header("Content-Type", MIME.get(os.path.splitext(path)[1].lower(),
+                                                  "application/json"))
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("ETag", et)
+        self.send_header("Cache-Control", "no-cache")
+        if accepts:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        self.wfile.write(payload)
 
     def _send_file(self, path):
         ext = os.path.splitext(path)[1].lower()
@@ -841,9 +907,20 @@ class H(http.server.BaseHTTPRequestHandler):
         except OSError:
             self.send_error(404)
             return
+        et = _etag(path)
+        if et and self.headers.get("If-None-Match") == et:
+            fh.close()
+            self.send_response(304)
+            self.send_header("ETag", et)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
         self.send_response(200)
         self.send_header("Content-Type", MIME.get(ext, "application/octet-stream"))
         self.send_header("Content-Length", str(os.path.getsize(path)))
+        if et:
+            self.send_header("ETag", et)
+            self.send_header("Cache-Control", "no-cache")     # revalidate, don't refetch
         self.end_headers()
         shutil.copyfileobj(fh, self.wfile)
         fh.close()
@@ -882,7 +959,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.send_header("Content-Length", str(len(msg)))
                 self.end_headers()
                 return self.wfile.write(msg)
-            return self._send_file(idx)
+            return self._send_json_file(idx)
         if p == "/api/inventory":
             return self._send(json.dumps({"counts": _load_inv()}).encode(), "application/json")
         if p == "/api/settings":
@@ -914,7 +991,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if p == "/api/spells":
             if not os.path.exists(SPELLS):
                 return self._send(b'{"spells":[]}', "application/json")
-            return self._send_file(SPELLS)
+            return self._send_json_file(SPELLS)
         if p == "/api/characters":
             return self._send(json.dumps({"characters": _load_chars()}).encode(), "application/json")
         if p == "/api/scales":

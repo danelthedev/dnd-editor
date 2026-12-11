@@ -258,6 +258,19 @@ export function pickFolderInput(){
       resolve(list);
     };
     inp.oncancel = () => { done(); reject(Object.assign(new Error("cancelled"), {name: "AbortError"})); };
+    // Not every browser fires "cancel" on a file input: if focus comes back and
+    // nothing was chosen, treat it as a cancel so the dialog never stays stuck.
+    const bail = () => { setTimeout(() => {
+      if (!settled && !(inp.files && inp.files.length)){
+        done(); reject(Object.assign(new Error("cancelled"), {name: "AbortError"}));
+      }
+    }, 400); };
+    window.addEventListener("focus", bail, {once: true});
+    const hard = setTimeout(() => {
+      if (settled) return;
+      done(); reject(Object.assign(new Error("cancelled"), {name: "AbortError"}));
+    }, 180000);
+    inp.addEventListener("change", () => clearTimeout(hard), {once: true});
     inp.click();
   });
 }

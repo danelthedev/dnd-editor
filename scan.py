@@ -77,12 +77,12 @@ def kind(root, pl):
 def main(out=None):
     out = out or OUT
     payload = build(BASE)
+    missing = payload.pop("_missing", [])
     with open(out, "w") as fh:
         json.dump(payload, fh)
     print(f"{payload['count']} models -> {out}")
-    if payload.get("_missing"):
-        print("skipped missing roots:", ", ".join(payload["_missing"]))
-    payload.pop("_missing", None)
+    if missing:
+        print("skipped missing roots:", ", ".join(missing))
 
 
 def build(base=None):

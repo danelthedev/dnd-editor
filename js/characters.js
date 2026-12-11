@@ -9,7 +9,7 @@ import { geomFor, matFor } from './three-view.js';
 import { printSheet } from './chprint.js';
 import { extractFields, extractLines, sheetFromLines, sheetFromFields, looksLikeLabel } from './chpdf.js';
 import { ALIGNMENTS, BACKGROUNDS, LEGACY_BACKGROUNDS, LEGACY_SPECIES, CLASSES, HIT_DICE,
-  SPELL_LEVELS, CASTING_TIMES, COMPONENTS, WEAPONS, speciesNames, lineagesOf, classInfo,
+  SPELL_LEVELS, CASTING_TIMES, COMPONENTS, WEAPONS, speciesNames, lineagesOf,
   subclassesOf, hitDieOf, spellAbilityOf, maxSpellLevel, weaponInfo, resolveDamage,
   withValue } from './dnddata.js';
 

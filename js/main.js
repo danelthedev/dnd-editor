@@ -241,6 +241,7 @@ setTab(state.tab);   // establish body[data-tab], filter UI and panel visibility
 // matter whether it came from the picked folder or from the server
 async function applyItems(items){
   state.items = items.filter(i => i.e === ".stl");
+  byPath.clear();                     // a different library: no stale paths
   state.items.forEach(i => {
     i._fp = fpOf(i.n);
     if (i.r === "tiles") byPath.set(i.p, i);
