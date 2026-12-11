@@ -205,10 +205,35 @@ function decimate(geom, maxTris = 60000){
   return out;
 }
 
+import { localMode, readModel } from './local-lib.js';
+
+// Bytes for one model: the picked local folder first, then the server's /src.
+async function fileBytes(key){
+  if (localMode()){
+    const buf = await readModel(key);
+    if (buf) return buf;
+  }
+  const it = dItem(key);
+  if (!it || it.e !== ".stl") return null;
+  const url = "/src/" + it.r + "/" + encodeURI(it.p).replace(/#/g, "%23");
+  const r = await fetch(url);
+  if (!r.ok) return null;
+  return r.arrayBuffer();
+}
+
+
+
+export async function loadSTLModel(key){
+  const buf = await fileBytes(key);
+  if (!buf) throw new Error("model not available");
+  return await new Promise((res, rej) => new STLLoader().parse(buf, res, rej));
+}
+
+// Inventory preview: one model, full resolution.
 export function loadSTL(url, meta){
   $("load").style.display = "block";
   $("preview").style.display = "none";
-  loader.load(url, g => {
+  const done = g => {
     $("load").style.display = "none";
     g.rotateX(-Math.PI / 2); // STLs are Z-up (print orientation), scene is Y-up
     // no decimation here: this view is one model and should show the real mesh
@@ -226,7 +251,14 @@ export function loadSTL(url, meta){
     showInfo(`${meta.n} \u2014 ${mb < 1 ? Math.round(meta.s/1024)+" KB" : mb.toFixed(1)+" MB"} \u00b7 ` +
       `${(g.attributes.position.count/3).toLocaleString()} tris \u00b7 ` +
       `${s.x.toFixed(0)}\u00d7${s.y.toFixed(0)}\u00d7${s.z.toFixed(0)} mm`);
-  }, undefined, () => { $("load").style.display = "none"; showInfo("load failed: " + meta.n); });
+  };
+  const fail = () => { $("load").style.display = "none"; showInfo("load failed: " + meta.n); };
+  const key = meta && meta.r ? meta.r + "/" + meta.p : null;
+  if (key && localMode()){
+    loadSTLModel(key).then(done).catch(fail);
+    return;
+  }
+  loader.load(url, done, undefined, fail);
 }
 
 export async function loadCustom(it){
@@ -296,15 +328,15 @@ export function geomFor(key){
   if (!geomCache.has(key)){
     geomCache.set(key, (async () => {
       const it = dItem(key);
-      let url;
+      let g;
       if (it && it.r === "custom"){
         if (!it._cid) return null;
-        url = "/api/customs/" + encodeURIComponent(it._cid) + "/stl";
+        const url = "/api/customs/" + encodeURIComponent(it._cid) + "/stl";
+        g = await new Promise((res, rej) => new STLLoader().load(url, res, undefined, rej));
       } else {
         if (!it || it.e !== ".stl") return null;
-        url = "/src/" + it.r + "/" + encodeURI(it.p).replace(/#/g, "%23");
+        g = await loadSTLModel(key);       // local folder when one is picked
       }
-      const g = await new Promise((res, rej) => new STLLoader().load(url, res, undefined, rej));
       g.rotateX(-Math.PI / 2);
       g.computeBoundingBox();
       const bc = g.boundingBox.getCenter(new THREE.Vector3());

@@ -215,16 +215,29 @@ Needs network for the Three.js CDN on first load.
 ## Running it yourself
 
 ```
-python3 scan.py            # build index.json from your model library (once)
 ./run.sh                   # http://localhost:8099
 ```
 
-Your model library is expected at `~/Dungeons&Dragons` (roots `tiles/`, `miniatures/`,
-`scatter/`, `custom/`). Point `DND_BASE` somewhere else if it lives elsewhere:
+**The models come from your disk, not from the server.** On first open a dialog
+asks you to point the app at your model folder (the one holding `tiles/`,
+`miniatures/`, `scatter/` …). The browser reads the STL files directly with the
+File System Access API — nothing is uploaded, nothing is copied, and the folder
+is remembered between visits (the browser asks once more for permission).
+
+So the hosted build works with your own library: the server only stores the small
+JSON state. `Choose folder…` is also reachable later from the AI settings panel
+(Ctrl+P → *Model library…*), and *use the server library instead* falls back to the
+old behaviour, scanning a folder on the server:
 
 ```
+python3 scan.py            # build index.json from $DND_BASE (once)
 DND_BASE=/data/minis ./run.sh
 ```
+
+Your model library defaults to `~/Dungeons&Dragons`; set `DND_BASE` to change it.
+Chrome/Edge support the folder picker; Firefox/Safari fall back to the server
+library. Both modes produce identical keys, so inventory counts and saved
+dungeons work either way.
 
 ## What is *not* in the repo
 

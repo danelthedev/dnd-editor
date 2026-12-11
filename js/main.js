@@ -9,6 +9,8 @@ import { render, updateMeta } from './library.js';
 import './settings.js';
 import { refreshChatPill } from './dchat.js';
 import { loadItems, refreshItemFilters } from './itemdb.js';
+import { initLibrary } from './libui.js';
+import { localMode } from './local-lib.js';
 import { loadChars, refreshCharFilters } from './characters.js';
 import { clearMesh } from './three-view.js';
 import { placeNotesPill, enterDungeon, exitDungeon, rotateBrush, rotateSelection, deleteSelected, nudgeSelection, cancelDrag, clearSelection, clearBrush, undoDungeon, redoDungeon } from './dungeon.js';
@@ -235,16 +237,20 @@ $("tab-characters").onclick = () => setTab("characters");
 
 setTab(state.tab);   // establish body[data-tab], filter UI and panel visibility on boot
 
-fetch("/api/index").then(r => r.json()).then(async j => {
-  if (j.error){ $("stats").textContent = j.error; return; }
-  state.items = j.items.filter(i => i.e === ".stl");
-  state.items.forEach(i => { i._fp = fpOf(i.n); if (i.r === "tiles") byPath.set(i.p, i); i._label = labelOf(i.n); i._pills = pillsOf(i); });
-
-  { const cc0 = {}; state.items.forEach(i => cc0[i.c] = (cc0[i.c] || 0) + 1);
-    setColOrder(["all", ...Object.keys(cc0).sort((a, b) => cc0[b] - cc0[a])]); }
-  try { setCustoms(await apiListCustoms()); }
-  catch (e) { setCustoms([]); }
-  // backfill STL exports for older customs saved before STL export existed
+// one place for everything that has to happen once the model list is known, no
+// matter whether it came from the picked folder or from the server
+async function applyItems(items){
+  state.items = items.filter(i => i.e === ".stl");
+  state.items.forEach(i => {
+    i._fp = fpOf(i.n);
+    if (i.r === "tiles") byPath.set(i.p, i);
+    i._label = labelOf(i.n);
+    i._pills = pillsOf(i);
+  });
+  const cc0 = {};
+  state.items.forEach(i => cc0[i.c] = (cc0[i.c] || 0) + 1);
+  setColOrder(["all", ...Object.keys(cc0).sort((a, b) => cc0[b] - cc0[a])]);
+  try { setCustoms(await apiListCustoms()); } catch (e){ setCustoms([]); }
   customs.filter(c => !c.hasStl && Array.isArray(c.parts)).forEach(c => {
     exportSTL(c.parts, c.id).catch(() => {});
   });
@@ -258,6 +264,25 @@ fetch("/api/index").then(r => r.json()).then(async j => {
     }
     localStorage.removeItem("dndedit:customs");
   } catch (e) {}
-  $("stats").textContent = `${state.items.length.toLocaleString()} files indexed`;
+  $("stats").textContent = `${state.items.length.toLocaleString()} files indexed` +
+    (localMode() ? " (local folder)" : "");
   render();
+}
+
+async function bootFromServer(){
+  try {
+    const j = await (await fetch("/api/index")).json();
+    if (j.error){ $("stats").textContent = j.error; return; }
+    await applyItems(j.items);
+  } catch (e){
+    $("stats").textContent = "could not load the model index";
+  }
+}
+
+// A picked folder wins; otherwise the remembered one is offered, and the server
+// index stays as the fallback for local development.
+initLibrary({ onItems: applyItems, onServer: bootFromServer }).then(how => {
+  if (how !== "local") setTimeout(() => { $("stats").textContent = "choose your model folder to start"; }, 0);
 });
+
+
