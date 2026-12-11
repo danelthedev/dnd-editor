@@ -269,19 +269,7 @@ async function applyItems(items){
   render();
 }
 
-async function bootFromServer(){
-  try {
-    const j = await (await fetch("/api/index")).json();
-    if (j.error){ $("stats").textContent = j.error; return; }
-    await applyItems(j.items);
-  } catch (e){
-    $("stats").textContent = "could not load the model index";
-  }
-}
-
-// A picked folder wins; otherwise the remembered one is offered, and the server
-// index stays as the fallback for local development.
-initLibrary({ onItems: applyItems, onServer: bootFromServer }).then(how => {
+initLibrary({ onItems: applyItems }).then(how => {
   if (how !== "local") setTimeout(() => { $("stats").textContent = "choose your model folder to start"; }, 0);
 });
 

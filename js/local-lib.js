@@ -21,6 +21,12 @@ export const localMode = () => isLocal;   // live-binding getter for other modul
 export let sampleMode = false;
 export const usingSample = () => sampleMode;
 
+// server-hosted models (or the bundled samples): neither local folder nor sample
+export function useServerMode(){
+  sampleMode = false;
+  isLocal = false;
+}
+
 export function useSample(items){
   sampleMode = true;
   isLocal = false;

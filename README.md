@@ -234,16 +234,21 @@ python3 scan.py            # build index.json from $DND_BASE (once)
 DND_BASE=/data/minis ./run.sh
 ```
 
+`run.sh` already runs `scan.py` at startup, so the server library is always in
+sync with `$DND_BASE`.
+
 Your model library defaults to `~/Dungeons&Dragons`; set `DND_BASE` to change it.
 Chrome/Edge support the folder picker; Firefox/Safari fall back to the server
 library. Both modes produce identical keys, so inventory counts and saved
 dungeons work either way.
 
-No models at all? The dialog offers **“try the sample pieces”**: five generated
-placeholder solids (2×2 floor, wall and corner, a miniature and a 1×1 prop) that
-ship with the app under `sample/` and are served from `/sample/` — enough to try
-the editor, the outliner, printing and the DM-notes export. They are hand-built
-boxes, not library models, so they carry no licence.
+**Use the server library** is one option with two outcomes: on a machine where
+the server has models (`$DND_BASE`), it uses those — so locally it *is* your main
+library. Where the server has none (a hosted copy), it falls back to five generated
+placeholder solids that ship with the app in `sample/` and are served from
+`/sample/`: a 2×2 floor, a 2×2 wall, a 2×2 corner, a miniature and a 1×1 prop.
+They are hand-built boxes, not library models, so they carry no licence — enough to
+try the editor, the outliner, printing and the DM-notes export.
 
 If the browser refuses the folder (*"can't open this folder because it contains
 system files"* — Chrome blocks some folders, typically under a home directory),

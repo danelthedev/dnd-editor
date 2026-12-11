@@ -617,20 +617,18 @@ body.noright #objPane,body.noright #rzN{display:none}
   <p class="libtext">Pick the folder with your 3D models (the one that contains
     <code>tiles/</code>, <code>miniatures/</code>, <code>scatter/</code> …).
     The browser reads the STL files straight from your disk — nothing is uploaded
-    and the server never stores them.</p>
+    and the server never stores them. Or use the <b>server library</b>: your own
+    models when this server has them, the bundled sample pieces when it doesn't.</p>
   <div id="libName"></div>
   <div class="librow">
     <button id="libPick">Choose folder…</button>
     <button id="libUse" hidden>Reconnect</button>
   </div>
   <div class="librow2">
-    <button id="libSample" class="liblink">try the sample pieces (no models needed)</button>
-  </div>
-  <div class="librow2">
     <button id="libInput" class="liblink">folder won't open? use the file picker</button>
   </div>
   <div class="librow2">
-    <button id="libServer" class="liblink">use the server library instead</button>
+    <button id="libServer" class="liblink" title="your own models when the server has them, the bundled sample pieces otherwise">use the server library</button>
     <button id="libForget" class="liblink">forget folder</button>
   </div>
   <div id="libMsg"></div>
