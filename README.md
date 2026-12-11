@@ -211,3 +211,39 @@ Skipped: React/Vite/Next, FastAPI, DB, thumbnail pipeline. Add when a phase need
 ```
 Delete `index.json` to force a full rescan after adding models.
 Needs network for the Three.js CDN on first load.
+
+## Running it yourself
+
+```
+python3 scan.py            # build index.json from your model library (once)
+./run.sh                   # http://localhost:8099
+```
+
+Your model library is expected at `~/Dungeons&Dragons` (roots `tiles/`, `miniatures/`,
+`scatter/`, `custom/`). Point `DND_BASE` somewhere else if it lives elsewhere:
+
+```
+DND_BASE=/data/minis ./run.sh
+```
+
+## What is *not* in the repo
+
+Everything you accumulate while using it, because it is either private or rebuildable:
+
+| file | what it is |
+|---|---|
+| `settings.json` | AI settings **including your API key** |
+| `inventory.json` | how many of each model you own |
+| `items.json`, `characters.json` | your item library and player characters |
+| `index.json`, `footprints.json`, `scales.json` | generated from your models (`python3 scan.py`) |
+| `.pid`, `server.log` | runtime leftovers |
+
+Dungeons are stored outside the repo, in `$DND_BASE/dungeons/<id>/design.json`.
+
+## Third-party data
+
+`spells.json` is generated once from **Open5e's WotC SRD** dataset (CC-BY-4.0,
+<https://open5e.com>) and contains only spell names, levels, classes, casting
+times, components, ranges, durations and descriptions. Regenerate or trim it
+freely; the app falls back to an empty list and the spell pickers still accept
+free text (`＋ other…`).

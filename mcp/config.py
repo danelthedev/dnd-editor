@@ -9,7 +9,9 @@ import re
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
-BASE = "/home/danel/Dungeons&Dragons"
+# the model library lives outside the repo; point DND_BASE at it if it is not
+# in the home folder
+BASE = os.environ.get("DND_BASE") or os.path.expanduser("~/Dungeons&Dragons")
 
 
 DUNGEONS = os.path.join(BASE, "dungeons")

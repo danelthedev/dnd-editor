@@ -13,7 +13,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE = "/home/danel/Dungeons&Dragons"
+BASE = os.environ.get("DND_BASE") or os.path.expanduser("~/Dungeons&Dragons")
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "index.json")
 
 SKIP_ROOTS = {"custom"}  # written by the app itself

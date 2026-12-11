@@ -4,10 +4,11 @@
 Run: python3 mcp_selftest.py
 """
 import json
+import os
 import subprocess
 import sys
 
-HERE = "/home/danel/Projects/dnd-editor"
+HERE = os.path.dirname(os.path.abspath(__file__))
 PROC = [sys.executable, HERE + "/mcp_server.py"]
 
 
@@ -149,7 +150,8 @@ def main():
     checks += 1
 
     # the saved file must be in the app's v2 format, or the web app would rescale it
-    path = "/home/danel/Dungeons&Dragons/dungeons/%s/design.json" % did
+    from mcp import config as _cfg
+    path = os.path.join(_cfg.DUNGEONS, did, "design.json")
     raw = json.load(open(path))
     assert raw["v"] == 2 and raw["name"] == name, raw
     assert all("k" in v and "r" in v for v in raw["cells"].values()), raw
@@ -165,7 +167,6 @@ def main():
     assert not err and dele["deleted"] == did, dele
     gone, err = c.tool("dungeon_get", {"id": did})
     assert err, gone
-    import os
     assert os.path.isdir(dele["recoverable_at"]), dele
     import shutil
     shutil.rmtree(dele["recoverable_at"])

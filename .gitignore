@@ -1,19 +1,68 @@
-# runtime / generated — recreated on start
-.pid
-server.log
-index.json
-inventory.json
-scales.json
-footprints.json
-__pycache__/
-*.pyc
-
-# editors / OS
-.vscode/
-.idea/
-*.swp
-*~
-.DS_Store
+# ── your data: never publish ──────────────────────────────────────────────
+# settings.json holds your AI API key.
 settings.json
 items.json
 characters.json
+inventory.json
+
+# generated at runtime from your own model library
+index.json
+footprints.json
+scales.json
+
+# runtime leftovers
+.pid
+server.log
+*.log
+
+# if you ever point the app at a library inside this folder
+dungeons/
+custom/
+.backups/
+.trash/
+
+# ── environment / secrets ─────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+
+# ── python ────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+
+# ── node (only if you ever run tooling here) ──────────────────────────────
+node_modules/
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+package-lock.json
+
+# ── editors / OS ──────────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ── scratch ───────────────────────────────────────────────────────────────
+*.tmp
+*.bak
+*.orig
+*.rej
+/tmp/

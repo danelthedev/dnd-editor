@@ -13,7 +13,7 @@ import uuid
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-BASE_DIR = "/home/danel/Dungeons&Dragons"
+BASE_DIR = os.environ.get("DND_BASE") or os.path.expanduser("~/Dungeons&Dragons")
 INDEX = os.path.join(HERE, "index.json")
 # roots are auto-discovered from the filesystem (see scan.discover_roots)
 sys.path.insert(0, HERE)
@@ -35,7 +35,7 @@ def rebuild_index():
 ROOTS, TILES = {}, os.path.join(BASE_DIR, "tiles")
 refresh_roots()
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8099
-CUSTOM = os.path.realpath("/home/danel/Dungeons&Dragons/custom")
+CUSTOM = os.path.realpath(os.path.join(BASE_DIR, "custom"))
 os.makedirs(CUSTOM, exist_ok=True)
 CID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 INV = os.path.join(HERE, "inventory.json")
