@@ -173,7 +173,9 @@ async function drawMini(){
   if (!g){ wrap.dataset.state = "failed"; return; }
 
   if (!pv){
-    const renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true, alpha: true});
+    let renderer = null;
+    try { renderer = new THREE.WebGLRenderer({canvas: cv, antialias: true, alpha: true}); }
+    catch (e){ wrap.dataset.state = "failed"; return; }
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     const scene = new THREE.Scene();
     const cam = new THREE.PerspectiveCamera(38, 1, 0.1, 100000);

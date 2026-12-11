@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { DU, DGRID, HU, HGRID, LOCK_TAGS, TILEISH } from './config.js';
 import { $, key2rc, covers, cellPos, rotFP } from './util.js';
 import { state, inv, dItem, invKey, sel } from './state.js';
-import { scene, camera, ctl, grid, renderer, clearMesh, geomFor, geomCache, geomReady, geomSize, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
+import { scene, camera, ctl, grid, domElement, clearMesh, geomFor, geomCache, geomReady, geomSize, fpCells, matFor, kindColor, modelScale, tickHooks } from './three-view.js';
 import { isStandee } from './items.js';
 import { pick, updateMeta, render } from './library.js';
 import { ensureItems, getItems } from './itemdb.js';
@@ -927,7 +927,7 @@ $("brushQ").oninput = e => {
 };
 
 function eventCellRaw(e){
-  const r = renderer.domElement.getBoundingClientRect();
+  const r = domElement.getBoundingClientRect();
   const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
     -((e.clientY - r.top) / r.height) * 2 + 1);
   const rc = new THREE.Raycaster();
@@ -939,7 +939,7 @@ function eventCellRaw(e){
 }
 
 function eventCell(e){
-  const r = renderer.domElement.getBoundingClientRect();
+  const r = domElement.getBoundingClientRect();
   const m = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
     -((e.clientY - r.top) / r.height) * 2 + 1);
   const rc = new THREE.Raycaster();
@@ -1129,9 +1129,9 @@ function showBox(x0, y0, x1, y1){
   if (!boxEl){
     boxEl = document.createElement("div");
     boxEl.style.cssText = "position:absolute;border:1px solid #9cff8f;background:rgba(156,255,143,.12);pointer-events:none;z-index:4";
-    (renderer.domElement.parentElement || document.body).appendChild(boxEl);
+    (domElement.parentElement || document.body).appendChild(boxEl);
   }
-  const r = renderer.domElement.getBoundingClientRect();
+  const r = domElement.getBoundingClientRect();
   boxEl.style.left = (Math.min(x0, x1) - r.left) + "px";
   boxEl.style.top = (Math.min(y0, y1) - r.top) + "px";
   boxEl.style.width = Math.abs(x1 - x0) + "px";
@@ -1140,7 +1140,7 @@ function showBox(x0, y0, x1, y1){
 }
 function hideBox(){ if (boxEl) boxEl.style.display = "none"; }
 
-renderer.domElement.addEventListener("pointerdown", e => {
+domElement.addEventListener("pointerdown", e => {
   if (e.button !== 0) return;
   pdPos = [e.clientX, e.clientY];
   if (state.tab !== "dungeon" || !dcur) return;
@@ -1170,7 +1170,7 @@ renderer.domElement.addEventListener("pointerdown", e => {
   boxStart = [e.clientX, e.clientY];       // rubber band
 });
 
-renderer.domElement.addEventListener("pointerup", e => {
+domElement.addEventListener("pointerup", e => {
   if (state.tab !== "dungeon" || !pdPos) return;
   const dx = e.clientX - pdPos[0], dy = e.clientY - pdPos[1];
   const isDrag = dx * dx + dy * dy > 36;
@@ -1203,13 +1203,13 @@ renderer.domElement.addEventListener("pointerup", e => {
 });
 
 // Right-click drops the brush (and never opens the browser menu).
-renderer.domElement.addEventListener("contextmenu", e => {
+domElement.addEventListener("contextmenu", e => {
   if (state.tab !== "dungeon") return;
   e.preventDefault();
   clearBrush();
 });
 
-renderer.domElement.addEventListener("pointermove", e => {
+domElement.addEventListener("pointermove", e => {
   if (state.tab !== "dungeon"){
     if (ghostBox) ghostBox.visible = false;
     if (ghostMesh) ghostMesh.visible = false;

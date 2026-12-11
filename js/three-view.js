@@ -32,11 +32,34 @@ export function modelScale(key, g){
 
 const view = $("view");
 
-export const renderer = new THREE.WebGLRenderer({ antialias: true });
+// WebGL is not guaranteed (GPU disabled, remote desktop, old browser). Creating
+// the renderer throws in that case, which used to kill the whole module graph and
+// leave every tab dead — so it is optional: without it the lists, items,
+// characters and printing still work.
+export let renderer = null;
+export let webglOK = false;
+try {
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  view.appendChild(renderer.domElement);
+  webglOK = true;
+} catch (err){
+  console.warn("[dnd-editor] WebGL unavailable — 3D views are disabled:", err && err.message);
+  renderer = null;
+}
 
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-
-view.appendChild(renderer.domElement);
+// a canvas that exists even without a renderer, so pointer code can attach
+const canvasEl = renderer ? renderer.domElement : document.createElement("canvas");
+if (!renderer){
+  canvasEl.id = "nogl";
+  canvasEl.style.cssText = "display:none";
+  view.appendChild(canvasEl);
+  const note = document.createElement("div");
+  note.id = "noglNote";
+  note.textContent = "3D view needs WebGL — this browser has it disabled.";
+  view.appendChild(note);
+}
+export const domElement = canvasEl;
 
 export const scene = new THREE.Scene();
 
@@ -46,7 +69,7 @@ export const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100000);
 
 camera.position.set(60, 50, 80);
 
-export const ctl = new OrbitControls(camera, renderer.domElement);
+export const ctl = new OrbitControls(camera, canvasEl);
 
 ctl.enableDamping = true;
 // Camera scheme: middle-drag orbits, wheel zooms, WASD pans laterally.
@@ -128,7 +151,8 @@ scene.add(grid);
 let mesh = null;
 
 function size(){ const r = view.getBoundingClientRect();
-  renderer.setSize(r.width, r.height); camera.aspect = r.width / r.height;
+  if (renderer) renderer.setSize(r.width, r.height);
+  camera.aspect = (r.width || 1) / (r.height || 1);
   camera.updateProjectionMatrix(); }
 
 new ResizeObserver(size).observe(view); size();
@@ -230,7 +254,8 @@ export async function loadCustom(it){
 
 function tick(){ requestAnimationFrame(tick);
   panStep();
-  ctl.update(); renderer.render(scene, camera);
+  ctl.update();
+  if (renderer) renderer.render(scene, camera);
   for (const fn of tickHooks){ try { fn(); } catch (e) { console.debug("[dnd-editor] tick hook failed", e); } }
 }
 export const tickHooks = [];
