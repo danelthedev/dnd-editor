@@ -251,7 +251,12 @@ export function render(){
   }
   const open = new Set([...$("tree").querySelectorAll("details[open]")].map(d => d.dataset.path));
   $("tree").innerHTML = html(root, "") || "<div style='color:var(--dim)'>no match</div>";
-  $("tree").querySelectorAll("details").forEach(d => { if (open.has(d.dataset.path)) d.open = true; });
+  // A short result set is shown expanded: with a handful of pieces (the bundled
+  // samples, a saved filter) collapsed folders hid every row behind a summary.
+  const autoOpen = items.length > 0 && items.length <= 60;
+  $("tree").querySelectorAll("details").forEach(d => {
+    if (autoOpen || open.has(d.dataset.path)) d.open = true;
+  });
   const scope = state.items.concat(customItems()).filter(inTab).length;
   const _ou = Object.values(inv).reduce((a, b) => a + b, 0);
   $("stats").textContent = `${items.length.toLocaleString()} / ${scope.toLocaleString()} files · ★ ${favs.size} · ${_ou.toLocaleString()} pcs owned (${Object.keys(inv).length.toLocaleString()} types)`;

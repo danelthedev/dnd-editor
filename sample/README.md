@@ -8,6 +8,6 @@ licensing question, and each file is 1–8 KB. The app serves them from `/sample
 and the library dialog offers them as *“try the sample pieces”*.
 
 Regenerate with `/tmp/mksample.py`-style code if you want different shapes; the
-folder layout is what matters (`tiles/floors/…`, `tiles/walls/separate_wall/…`,
+folder layout is what matters (`tiles/floors/…`, `tiles/walls/wall_on_tile/…`,
 `miniatures/…`, `scatter/…`) because the scanner classifies pieces by path and
 name exactly like `scan.py` does.
